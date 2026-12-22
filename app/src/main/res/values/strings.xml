@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Phantom ID</string>
+    <string name="xposed_module_description">Антидетект и подмена устройства, песочница хранилища, WebView Shield и мульти-слоты • by Neuromaniac (LSPosed API 102)</string>
+</resources>

@@ -1,0 +1,408 @@
+package com.neuromaniac.phantom.ui.appspoof
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.neuromaniac.phantom.data.AppResolver
+import com.neuromaniac.phantom.data.PhantomNotifier
+import com.neuromaniac.phantom.data.ProfileLauncher
+import com.neuromaniac.phantom.data.RootAppController
+import com.neuromaniac.phantom.data.SessionSlotInfo
+import com.neuromaniac.phantom.data.model.AppInfo
+import com.neuromaniac.phantom.data.model.DevicePresetSpec
+import com.neuromaniac.phantom.data.model.IdentifierRuleType
+import com.neuromaniac.phantom.data.model.Profile
+import com.neuromaniac.phantom.data.prefs.AppPreferences
+import com.neuromaniac.phantom.data.repository.ProfileRepository
+import com.neuromaniac.phantom.xposed.XposedServiceConnection
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class AppSpoofViewModel(
+    private val appId: String,
+    appResolver: AppResolver,
+    private val profileRepository: ProfileRepository,
+    private val serviceConnection: XposedServiceConnection,
+    private val appPreferences: AppPreferences,
+    private val profileLauncher: ProfileLauncher,
+) : ViewModel() {
+
+    val appInfo: AppInfo = appResolver.resolve(appId)
+
+    val profile: StateFlow<Profile?> = profileRepository.observeForApp(appId)
+        .map { list -> list.firstOrNull { !it.archived } ?: list.firstOrNull() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val autoClearOnRefresh: StateFlow<Boolean> = appPreferences.autoClearOnRefresh
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy
+
+    private val _slots = MutableStateFlow<List<SessionSlotInfo>>(emptyList())
+    val slots: StateFlow<List<SessionSlotInfo>> = _slots
+
+    val activeSlotId: StateFlow<String?> = appPreferences.activeSlotId(appId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    init {
+        viewModelScope.launch {
+            profileRepository.ensureAppProfile(appId)
+            refreshSlots()
+        }
+    }
+
+    fun isServiceConnected(): Boolean = serviceConnection.service != null
+
+    fun isInLSPosedScope(): Boolean {
+        val svc = serviceConnection.service ?: return false
+        return runCatching { appId in svc.scope }.getOrDefault(false)
+    }
+
+    fun requestScope(onResult: (String) -> Unit) {
+        serviceConnection.requestScope(appId) { approved, message ->
+            if (approved) {
+                onResult("${appInfo.name} добавлено в Scope LSPosed")
+            } else {
+                onResult(message ?: "Добавьте ${appInfo.name} в Scope в LSPosed Manager")
+            }
+        }
+    }
+
+    fun setSpoofEnabled(enabled: Boolean, onMessage: (String) -> Unit) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            profileRepository.setAppSpoofEnabled(current, enabled) { approved, msg ->
+                if (enabled) {
+                    if (approved) {
+                        onMessage("Подмена включена. Перезапустите ${appInfo.name}")
+                    } else {
+                        onMessage(msg ?: "Добавьте ${appInfo.name} в Scope в LSPosed Manager")
+                    }
+                }
+            }
+            if (!enabled) {
+                onMessage("Подмена для ${appInfo.name} отключена")
+            }
+        }
+    }
+
+    fun setAutoClearOnRefresh(enabled: Boolean) {
+        viewModelScope.launch {
+            appPreferences.setAutoClearOnRefresh(enabled)
+        }
+    }
+
+    fun refreshAllAndApply(context: Context, onMessage: (String) -> Unit) {
+        val current = profile.value ?: return
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                profileRepository.regenerateAllStaticValues(current, activate = true)
+                val clearData = autoClearOnRefresh.value
+                val rootResult = if (clearData) {
+                    appPreferences.setActiveSlotId(appId, null)
+                    RootAppController.reincarnateClean(appId)
+                } else {
+                    RootAppController.forceStop(appId)
+                }
+                val updated = profileRepository.observeForApp(appId).first().firstOrNull()
+                val modelLabel = listOfNotNull(
+                    updated?.customDeviceManufacturer ?: updated?.identifierValues?.get("build_manufacturer"),
+                    updated?.customDeviceName ?: updated?.identifierValues?.get("build_model"),
+                ).joinToString(" ").ifBlank { "Новый профиль" }
+                val androidId = updated?.identifierValues?.get("android_id")?.take(8) ?: "—"
+
+                if (rootResult.success) {
+                    PhantomNotifier.postActionNotification(
+                        context = context,
+                        packageName = appId,
+                        appLabel = appInfo.name,
+                        title = "Реинкарнация: ${appInfo.name}",
+                        shortText = "$modelLabel • ID: $androidId…",
+                        detailText = if (clearData) {
+                            "Новый образ: $modelLabel\nAndroid ID: $androidId…\nОчищены данные приложения, внешние маркеры и песочница."
+                        } else {
+                            "Новый образ: $modelLabel\nAndroid ID: $androidId…\nПроцесс остановлен и готов к запуску."
+                        },
+                    )
+                }
+
+                val message = if (rootResult.success) {
+                    if (clearData) {
+                        "Реинкарнация готова: $modelLabel (данные и песочница очищены)"
+                    } else {
+                        "Новые ID применены ($modelLabel), процесс остановлен"
+                    }
+                } else {
+                    "Данные обновлены (${rootResult.message})"
+                }
+                onMessage(message)
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun refreshSlots() {
+        viewModelScope.launch {
+            _slots.value = RootAppController.listSlots(appId)
+        }
+    }
+
+    fun saveCurrentToSlot(title: String, onMessage: (String) -> Unit) {
+        if (_isBusy.value) return
+        val cleanTitle = title.trim().ifBlank { "Аккаунт ${_slots.value.size + 1}" }
+        val slotId = "slot_${System.currentTimeMillis()}"
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val current = profile.value ?: profileRepository.ensureAppProfile(appId)
+                val (rulesEncoded, valuesJson) = profileRepository.exportSlotIdentityPair(current)
+                val modelLabel = listOfNotNull(
+                    current.customDeviceManufacturer ?: current.identifierValues["build_manufacturer"],
+                    current.customDeviceName ?: current.identifierValues["build_model"],
+                ).joinToString(" ").ifBlank { "Устройство" }
+                val res = RootAppController.saveSlot(
+                    packageName = appId,
+                    slotId = slotId,
+                    title = cleanTitle,
+                    modelLabel = modelLabel,
+                    rulesEncoded = rulesEncoded,
+                    valuesJson = valuesJson,
+                    deviceModel = current.customDeviceName,
+                    deviceManufacturer = current.customDeviceManufacturer,
+                )
+                if (res.success) {
+                    appPreferences.setActiveSlotId(appId, slotId)
+                }
+                refreshSlots()
+                onMessage(res.message)
+            } catch (t: Throwable) {
+                onMessage("Ошибка: ${t.localizedMessage ?: "неизвестная ошибка"}")
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun overwriteSlot(slot: SessionSlotInfo, onMessage: (String) -> Unit) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val current = profile.value ?: profileRepository.ensureAppProfile(appId)
+                val (rulesEncoded, valuesJson) = profileRepository.exportSlotIdentityPair(current)
+                val modelLabel = listOfNotNull(
+                    current.customDeviceManufacturer ?: current.identifierValues["build_manufacturer"],
+                    current.customDeviceName ?: current.identifierValues["build_model"],
+                ).joinToString(" ").ifBlank { "Устройство" }
+                val res = RootAppController.saveSlot(
+                    packageName = appId,
+                    slotId = slot.slotId,
+                    title = slot.title,
+                    modelLabel = modelLabel,
+                    rulesEncoded = rulesEncoded,
+                    valuesJson = valuesJson,
+                    deviceModel = current.customDeviceName,
+                    deviceManufacturer = current.customDeviceManufacturer,
+                )
+                if (res.success) {
+                    appPreferences.setActiveSlotId(appId, slot.slotId)
+                }
+                refreshSlots()
+                onMessage(if (res.success) "Слот «${slot.title}» обновлён" else res.message)
+            } catch (t: Throwable) {
+                onMessage("Ошибка: ${t.localizedMessage ?: "неизвестная ошибка"}")
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun renameSlot(slot: SessionSlotInfo, newTitle: String, onMessage: (String) -> Unit) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val res = RootAppController.renameSlot(appId, slot, newTitle)
+                refreshSlots()
+                onMessage(res.message)
+            } catch (t: Throwable) {
+                onMessage("Ошибка: ${t.localizedMessage ?: "неизвестная ошибка"}")
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun restoreSlot(context: Context, slot: SessionSlotInfo, onMessage: (String) -> Unit) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val current = profile.value ?: profileRepository.ensureAppProfile(appId)
+                profileRepository.applySlotIdentity(
+                    profile = current,
+                    rulesRaw = slot.rulesEncoded,
+                    valuesRaw = slot.valuesJson,
+                    model = slot.deviceModel,
+                    manufacturer = slot.deviceManufacturer,
+                )
+                val res = RootAppController.restoreSlot(appId, slot.slotId)
+                if (res.success) {
+                    appPreferences.setActiveSlotId(appId, slot.slotId)
+                    PhantomNotifier.postActionNotification(
+                        context = context,
+                        packageName = appId,
+                        appLabel = appInfo.name,
+                        title = "Слот «${slot.title}»: ${appInfo.name}",
+                        shortText = slot.modelLabel,
+                        detailText = "Восстановлены данные сессии и аппаратная личность (${slot.modelLabel}).",
+                        accentColor = 0xFF0EA5E9.toInt(),
+                    )
+                }
+                onMessage(res.message)
+            } catch (t: Throwable) {
+                onMessage("Ошибка: ${t.localizedMessage ?: "неизвестная ошибка"}")
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun deleteSlot(slot: SessionSlotInfo, onMessage: (String) -> Unit) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val res = RootAppController.deleteSlot(appId, slot.slotId)
+                if (res.success && activeSlotId.value == slot.slotId) {
+                    appPreferences.setActiveSlotId(appId, null)
+                }
+                refreshSlots()
+                onMessage(res.message)
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun forceStopTarget(onMessage: (String) -> Unit) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val res = RootAppController.forceStop(appId)
+                onMessage(res.message)
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun clearTargetData(onMessage: (String) -> Unit) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                appPreferences.setActiveSlotId(appId, null)
+                val res = RootAppController.reincarnateClean(appId)
+                onMessage(res.message)
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun launchTarget(context: Context, onError: (String) -> Unit) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            val err = profileLauncher.launch(current, context)
+            if (err != null) {
+                onError(err)
+            } else if (!current.archived) {
+                val modelLabel = listOfNotNull(
+                    current.customDeviceManufacturer ?: current.identifierValues["build_manufacturer"],
+                    current.customDeviceName ?: current.identifierValues["build_model"],
+                ).joinToString(" ").ifBlank { "Активный профиль" }
+                val androidId = current.identifierValues["android_id"]?.take(8) ?: "—"
+                PhantomNotifier.postActionNotification(
+                    context = context,
+                    packageName = appId,
+                    appLabel = appInfo.name,
+                    title = "Подмена: ${appInfo.name}",
+                    shortText = "$modelLabel • ID: $androidId…",
+                    detailText = "Устройство: $modelLabel\nAndroid ID: $androidId…",
+                )
+            }
+        }
+    }
+
+    fun regenerateSingle(key: String, onMessage: (String) -> Unit) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            profileRepository.regenerateSingleValue(current, key)
+            onMessage("Поле обновлено")
+        }
+    }
+
+    fun toggleFieldEnabled(key: String, enabled: Boolean) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            profileRepository.toggleFieldEnabled(current, key, enabled)
+        }
+    }
+
+    fun toggleFieldRandomMode(key: String, onMessage: (String) -> Unit) {
+        val current = profile.value ?: return
+        val wasRandom = current.identifierRules[key] == IdentifierRuleType.RANDOM_PER_LAUNCH
+        viewModelScope.launch {
+            profileRepository.toggleFieldRandomMode(current, key)
+            onMessage(if (wasRandom) "Фиксированное значение" else "Включён рандом при каждом запуске")
+        }
+    }
+
+    fun setAllFieldsEnabled(enabled: Boolean, onMessage: (String) -> Unit) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            profileRepository.setAllFieldsEnabled(current, enabled)
+            onMessage(if (enabled) "Все параметры отмечены" else "Галки сняты со всех параметров")
+        }
+    }
+
+    fun updateFieldRuleAndValue(
+        key: String,
+        rule: IdentifierRuleType,
+        value: String?,
+    ) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            if (rule == IdentifierRuleType.STATIC || rule == IdentifierRuleType.CUSTOM) {
+                if (value != null && value.isNotBlank()) {
+                    profileRepository.updateIdentifierValue(current, key, value.trim())
+                }
+                if (rule == IdentifierRuleType.CUSTOM) {
+                    val refreshed = profileRepository.ensureAppProfile(appId)
+                    profileRepository.updateIdentifierRule(refreshed, key, IdentifierRuleType.CUSTOM)
+                }
+            } else {
+                profileRepository.updateIdentifierRule(current, key, rule)
+            }
+        }
+    }
+
+    fun applyPreset(preset: DevicePresetSpec, onMessage: (String) -> Unit) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            profileRepository.applyDevicePreset(current, preset)
+            onMessage("Установлена модель: ${preset.manufacturer} ${preset.model}")
+        }
+    }
+}
