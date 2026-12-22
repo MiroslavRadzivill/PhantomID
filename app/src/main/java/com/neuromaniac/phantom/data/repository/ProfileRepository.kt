@@ -74,11 +74,11 @@ private fun defaultValues(
 ): Map<String, String> {
     val seed = System.nanoTime() xor profileId
     val preset = com.neuromaniac.phantom.data.model.RandomDevicePresets.pick(seed)
+    val carrier = com.neuromaniac.phantom.data.model.CarrierProfiles.pick(seed xor 0x5A5A5A5AL)
+    val bundle = IdentifierValueGenerator.generateCoherentBundle(seed, preset, carrier)
     val generated = IdentifierCatalog.allItems
         .filter { it.defaultRule == IdentifierRuleType.STATIC }
-        .associate { item ->
-            item.key to IdentifierValueGenerator.generate(item.key, seed xor item.key.hashCode().toLong(), preset)
-        }
+        .associate { item -> item.key to bundle[item.key].orEmpty() }
     return if (deviceTemplateId == "custom_device" || customDeviceName != null) {
         generated + templateValues(deviceTemplateId, customDeviceName, customDeviceManufacturer)
     } else {
@@ -242,6 +242,8 @@ class ProfileRepository(
     suspend fun regenerateAllStaticValues(profile: Profile, activate: Boolean = false): Profile {
         val seed = System.nanoTime() xor profile.id
         val preset = com.neuromaniac.phantom.data.model.RandomDevicePresets.pick(seed)
+        val carrier = com.neuromaniac.phantom.data.model.CarrierProfiles.pick(seed xor 0x5A5A5A5AL)
+        val bundle = IdentifierValueGenerator.generateCoherentBundle(seed, preset, carrier)
         val preservedModeKeys = setOf(
             "storage_sandbox", "webview_shield", "proc_virtualize", "hide_root_apps", "hide_accounts", "sensor_noise",
         )
@@ -260,9 +262,9 @@ class ProfileRepository(
                     profile.identifierValues[item.key].orEmpty()
                 item.key in preservedModeKeys ->
                     profile.identifierValues[item.key]?.takeIf { it.isNotBlank() }
-                        ?: IdentifierValueGenerator.generate(item.key, seed xor item.key.hashCode().toLong(), preset)
+                        ?: bundle[item.key].orEmpty()
                 else ->
-                    IdentifierValueGenerator.generate(item.key, seed xor item.key.hashCode().toLong(), preset)
+                    bundle[item.key].orEmpty()
             }
             item.key to value
         }
@@ -290,12 +292,18 @@ class ProfileRepository(
             val missing = IdentifierCatalog.allItems.filter { chosen.identifierValues[it.key].isNullOrBlank() }
             if (missing.isEmpty()) return chosen
             val seed = System.nanoTime() xor chosen.id
-            val preset = com.neuromaniac.phantom.data.model.RandomDevicePresets.pick(seed)
+            val preset = currentPresetFor(chosen, seed)
+            val carrier = currentCarrierFor(chosen, seed)
             val updatedRules = chosen.identifierRules.toMutableMap()
             val updatedValues = chosen.identifierValues.toMutableMap()
             missing.forEach { item ->
                 updatedRules.putIfAbsent(item.key, item.defaultRule)
-                updatedValues[item.key] = IdentifierValueGenerator.generate(item.key, seed xor item.key.hashCode().toLong(), preset)
+                updatedValues[item.key] = IdentifierValueGenerator.generate(
+                    item.key,
+                    seed xor item.key.hashCode().toLong(),
+                    preset = preset,
+                    carrier = carrier,
+                )
             }
             val entity = toEntity(chosen).copy(
                 identifierRules = encodeRules(updatedRules),
@@ -310,9 +318,8 @@ class ProfileRepository(
         val template = DeviceTemplateCatalog.templates.first()
         val seed = System.nanoTime() xor appId.hashCode().toLong()
         val preset = com.neuromaniac.phantom.data.model.RandomDevicePresets.pick(seed)
-        val values = IdentifierCatalog.allItems.associate { item ->
-            item.key to IdentifierValueGenerator.generate(item.key, seed xor item.key.hashCode().toLong(), preset)
-        }
+        val carrier = com.neuromaniac.phantom.data.model.CarrierProfiles.pick(seed xor 0x5A5A5A5AL)
+        val values = IdentifierValueGenerator.generateCoherentBundle(seed, preset, carrier)
         val id = dao.insert(
             ProfileEntity(
                 name = appId,
@@ -348,7 +355,9 @@ class ProfileRepository(
     suspend fun regenerateSingleValue(profile: Profile, key: String) {
         if (key !in IdentifierCatalog.allowedKeys) return
         val seed = System.nanoTime() xor profile.id xor key.hashCode().toLong()
-        val newValue = IdentifierValueGenerator.generate(key, seed)
+        val preset = currentPresetFor(profile, seed)
+        val carrier = currentCarrierFor(profile, seed)
+        val newValue = IdentifierValueGenerator.generate(key, seed, preset = preset, carrier = carrier)
         val updatedRules = profile.identifierRules.toMutableMap().apply { put(key, IdentifierRuleType.STATIC) }
         val updatedValues = profile.identifierValues.toMutableMap().apply { put(key, newValue) }
         dao.update(
@@ -442,13 +451,22 @@ class ProfileRepository(
         val presetKeys = listOf(
             "build_model", "build_brand", "build_manufacturer", "build_device",
             "build_product", "build_fingerprint", "build_hardware", "build_board",
-            "gl_vendor", "gl_renderer", "user_agent", "bt_name", "ram_mb", "storage_gb",
+            "gl_vendor", "gl_renderer", "user_agent", "bt_name", "bt_mac",
+            "ram_mb", "storage_gb", "imei",
         )
         val updatedRules = profile.identifierRules.toMutableMap()
         val updatedValues = profile.identifierValues.toMutableMap()
         presetKeys.forEach { key ->
-            updatedRules[key] = IdentifierRuleType.STATIC
-            updatedValues[key] = IdentifierValueGenerator.generate(key, seed xor key.hashCode().toLong(), preset)
+            val keepReal = key in setOf("imei", "bt_mac", "bt_name") &&
+                profile.identifierRules[key] == IdentifierRuleType.REAL
+            if (!keepReal) {
+                updatedRules[key] = IdentifierRuleType.STATIC
+                updatedValues[key] = IdentifierValueGenerator.generate(
+                    key,
+                    seed xor key.hashCode().toLong(),
+                    preset = preset,
+                )
+            }
         }
         dao.update(
             toEntity(profile).copy(
@@ -459,6 +477,133 @@ class ProfileRepository(
             ),
         )
         syncExport()
+    }
+
+    suspend fun applyCarrierPreset(
+        profile: Profile,
+        carrier: com.neuromaniac.phantom.data.model.CarrierSpec,
+        syncTimezone: Boolean = true,
+    ) {
+        val seed = System.nanoTime() xor profile.id xor carrier.opCode.hashCode().toLong()
+        val includeTz = syncTimezone && profile.identifierRules["timezone_id"] != IdentifierRuleType.REAL
+        val bundle = IdentifierValueGenerator.generateCarrierBundle(seed, carrier, includeTimezone = includeTz)
+        val updatedRules = profile.identifierRules.toMutableMap()
+        val updatedValues = profile.identifierValues.toMutableMap()
+        bundle.forEach { (key, value) ->
+            updatedRules[key] = IdentifierRuleType.STATIC
+            updatedValues[key] = value
+        }
+        dao.update(
+            toEntity(profile).copy(
+                identifierRules = encodeRules(updatedRules),
+                identifierValues = encodeValues(updatedValues),
+            ),
+        )
+        syncExport()
+    }
+
+    suspend fun fixConsistency(profile: Profile): com.neuromaniac.phantom.data.model.CarrierSpec {
+        val seed = System.nanoTime() xor profile.id
+        val preset = currentPresetFor(profile, seed)
+        val carrier = currentCarrierFor(profile, seed)
+        val updatedRules = profile.identifierRules.toMutableMap()
+        val updatedValues = profile.identifierValues.toMutableMap()
+        val carrierBundle = IdentifierValueGenerator.generateCarrierBundle(
+            seed = seed,
+            carrier = carrier,
+            includeTimezone = updatedRules["timezone_id"] != IdentifierRuleType.REAL,
+        )
+        carrierBundle.forEach { (key, value) ->
+            if (updatedRules[key] != IdentifierRuleType.REAL) {
+                updatedRules[key] = IdentifierRuleType.STATIC
+                updatedValues[key] = value
+            }
+        }
+        if (updatedRules["imei"] != IdentifierRuleType.REAL) {
+            val imei = updatedValues["imei"].orEmpty()
+            val imeiBad = imei.length != 15 ||
+                !com.neuromaniac.phantom.data.model.CarrierProfiles.isValidLuhn(imei) ||
+                (!imei.startsWith("35") && !imei.startsWith("86"))
+            if (imeiBad) {
+                updatedValues["imei"] = IdentifierValueGenerator.generate("imei", seed xor "imei".hashCode().toLong(), preset = preset)
+            }
+        }
+        val model = updatedValues["build_model"].orEmpty().ifBlank { preset.model }
+        val btName = updatedValues["bt_name"].orEmpty()
+        if (updatedRules["bt_name"] != IdentifierRuleType.REAL && !btName.contains(model, ignoreCase = true)) {
+            val suffix = (0..0xFFFF).random().toString(16).uppercase().padStart(4, '0')
+            updatedValues["bt_name"] = "$model ($suffix)"
+        }
+        dao.update(
+            toEntity(profile).copy(
+                identifierRules = encodeRules(updatedRules),
+                identifierValues = encodeValues(updatedValues),
+            ),
+        )
+        syncExport()
+        return carrier
+    }
+
+    suspend fun regenerateNetworkGroup(profile: Profile) {
+        val seed = System.nanoTime() xor profile.id
+        val manufacturer = profile.customDeviceManufacturer ?: profile.identifierValues["build_manufacturer"]
+        val bundle = IdentifierValueGenerator.generateNetworkBundle(seed, manufacturer)
+        val updatedRules = profile.identifierRules.toMutableMap()
+        val updatedValues = profile.identifierValues.toMutableMap()
+        bundle.forEach { (key, value) ->
+            if (updatedRules[key] != IdentifierRuleType.REAL) {
+                updatedRules[key] = IdentifierRuleType.STATIC
+                updatedValues[key] = value
+            }
+        }
+        dao.update(
+            toEntity(profile).copy(
+                identifierRules = encodeRules(updatedRules),
+                identifierValues = encodeValues(updatedValues),
+            ),
+        )
+        syncExport()
+    }
+
+    suspend fun regenerateIdsGroup(profile: Profile) {
+        val seed = System.nanoTime() xor profile.id
+        val bundle = IdentifierValueGenerator.generateIdsBundle(seed)
+        val updatedRules = profile.identifierRules.toMutableMap()
+        val updatedValues = profile.identifierValues.toMutableMap()
+        bundle.forEach { (key, value) ->
+            if (updatedRules[key] != IdentifierRuleType.REAL) {
+                updatedRules[key] = IdentifierRuleType.STATIC
+                updatedValues[key] = value
+            }
+        }
+        dao.update(
+            toEntity(profile).copy(
+                identifierRules = encodeRules(updatedRules),
+                identifierValues = encodeValues(updatedValues),
+            ),
+        )
+        syncExport()
+    }
+
+    private fun currentPresetFor(
+        profile: Profile,
+        fallbackSeed: Long,
+    ): com.neuromaniac.phantom.data.model.DevicePresetSpec {
+        val model = profile.customDeviceName ?: profile.identifierValues["build_model"]
+        return com.neuromaniac.phantom.data.model.RandomDevicePresets.presets
+            .firstOrNull { it.model.equals(model, ignoreCase = true) }
+            ?: com.neuromaniac.phantom.data.model.RandomDevicePresets.pick(fallbackSeed)
+    }
+
+    private fun currentCarrierFor(
+        profile: Profile,
+        fallbackSeed: Long,
+    ): com.neuromaniac.phantom.data.model.CarrierSpec {
+        val simOp = profile.identifierValues["sim_operator"]
+        val netOp = profile.identifierValues["network_operator"]
+        return com.neuromaniac.phantom.data.model.CarrierProfiles.byOpCode(simOp)
+            ?: com.neuromaniac.phantom.data.model.CarrierProfiles.byOpCode(netOp)
+            ?: com.neuromaniac.phantom.data.model.CarrierProfiles.carriers.first()
     }
 
     suspend fun applySlotIdentity(profile: Profile, rulesRaw: String, valuesRaw: String, model: String?, manufacturer: String?) {

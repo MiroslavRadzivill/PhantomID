@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,25 +22,30 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -49,19 +55,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.neuromaniac.phantom.PrivacyKitApplication
-import com.neuromaniac.phantom.data.SessionSlotInfo
+import com.neuromaniac.phantom.data.model.CarrierProfiles
+import com.neuromaniac.phantom.data.model.CarrierSpec
 import com.neuromaniac.phantom.data.model.DevicePresetSpec
 import com.neuromaniac.phantom.data.model.IdentifierCatalog
 import com.neuromaniac.phantom.data.model.IdentifierItem
 import com.neuromaniac.phantom.data.model.IdentifierRuleType
-import com.neuromaniac.phantom.data.model.IdentifierValueGenerator
+import com.neuromaniac.phantom.data.model.ProfileConsistencyChecker
 import com.neuromaniac.phantom.data.model.RandomDevicePresets
 import com.neuromaniac.phantom.ui.components.AppIconBadge
-import com.neuromaniac.phantom.ui.components.SectionHeader
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -105,15 +112,30 @@ fun AppSpoofScreen(
     val autoClear by viewModel.autoClearOnRefresh.collectAsState()
     val isBusy by viewModel.isBusy.collectAsState()
     val slots by viewModel.slots.collectAsState()
+    val activeSlotId by viewModel.activeSlotId.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) {
         viewModel.refreshSlots()
     }
 
+    var expertMode by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<IdentifierItem?>(null) }
     var showPresetsDialog by remember { mutableStateOf(false) }
+    var showCarriersDialog by remember { mutableStateOf(false) }
+    var syncTimezoneOnCarrier by remember { mutableStateOf(true) }
+    var showQuickSaveDialog by remember { mutableStateOf(false) }
+    var quickSaveName by remember { mutableStateOf("Аккаунт 1") }
+    val expandedGroups = remember {
+        mutableStateMapOf<String, Boolean>().apply {
+            IdentifierCatalog.groups.forEachIndexed { idx, g -> put(g.title, idx == 0 || g.title.contains("Телефония")) }
+        }
+    }
+
+    LaunchedEffect(slots.size) {
+        if (quickSaveName.startsWith("Аккаунт ")) quickSaveName = "Аккаунт ${slots.size + 1}"
+    }
 
     fun notify(msg: String) {
         scope.launch { snackbarHostState.showSnackbar(msg) }
@@ -130,6 +152,13 @@ fun AppSpoofScreen(
     val connected = viewModel.isServiceConnected()
     val inScope = viewModel.isInLSPosedScope()
 
+    val issues = remember(currentProfile?.identifierValues, currentProfile?.identifierRules) {
+        if (currentProfile == null) emptyList()
+        else ProfileConsistencyChecker.check(currentProfile.identifierValues, currentProfile.identifierRules)
+    }
+    val issueKeys = remember(issues) { issues.flatMap { it.keys }.toSet() }
+    val activeSlot = slots.firstOrNull { it.slotId == activeSlotId }
+
     // Inline editor dialog for any identifier
     val activeEdit = editingItem
     if (activeEdit != null && currentProfile != null) {
@@ -144,10 +173,18 @@ fun AppSpoofScreen(
             title = activeEdit.label,
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
+                if (activeEdit.hint.isNotBlank()) {
+                    Text(
+                        text = activeEdit.hint,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 val options = listOf(
-                    IdentifierRuleType.STATIC to "Подменять (значение ниже)",
-                    IdentifierRuleType.CUSTOM to "Своё значение (фиксированное)",
-                    IdentifierRuleType.RANDOM_PER_LAUNCH to "Новый рандом при каждом запуске",
+                    IdentifierRuleType.STATIC to "Фиксированное (значение ниже)",
+                    IdentifierRuleType.CUSTOM to "Своё значение (не менять)",
+                    IdentifierRuleType.RANDOM_PER_LAUNCH to "Авто (новый при каждом запуске)",
                     IdentifierRuleType.REAL to "Реальное (не подменять)",
                 )
                 options.forEach { (rule, label) ->
@@ -157,10 +194,7 @@ fun AppSpoofScreen(
                         onClick = {
                             selectedRule = rule
                             if ((rule == IdentifierRuleType.STATIC || rule == IdentifierRuleType.CUSTOM) && draftValue.isBlank()) {
-                                draftValue = IdentifierValueGenerator.generate(
-                                    activeEdit.key,
-                                    System.nanoTime() xor activeEdit.key.hashCode().toLong(),
-                                )
+                                draftValue = viewModel.previewSingleValue(activeEdit.key)
                             }
                         },
                     )
@@ -169,10 +203,7 @@ fun AppSpoofScreen(
                 if (selectedRule == IdentifierRuleType.STATIC || selectedRule == IdentifierRuleType.CUSTOM) {
                     if (activeEdit.key == "storage_sandbox") {
                         Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(
                                 text = "markers",
                                 onClick = { draftValue = "markers" },
@@ -188,10 +219,7 @@ fun AppSpoofScreen(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         TextField(
                             value = draftValue,
                             onValueChange = { draftValue = it },
@@ -200,33 +228,18 @@ fun AppSpoofScreen(
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(
-                            onClick = {
-                                if (draftValue.isNotBlank()) {
-                                    copyToClipboard(activeEdit.label, draftValue)
-                                }
-                            },
+                            onClick = { if (draftValue.isNotBlank()) copyToClipboard(activeEdit.label, draftValue) },
                         ) {
                             Icon(Icons.Filled.ContentCopy, contentDescription = "Копировать")
                         }
-                        IconButton(
-                            onClick = {
-                                draftValue = IdentifierValueGenerator.generate(
-                                    activeEdit.key,
-                                    System.nanoTime() xor activeEdit.key.hashCode().toLong(),
-                                )
-                            },
-                        ) {
+                        IconButton(onClick = { draftValue = viewModel.previewSingleValue(activeEdit.key) }) {
                             Icon(Icons.Filled.Refresh, contentDescription = "Случайное значение")
                         }
                     }
                 }
 
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
-                    TextButton(
-                        text = "Отмена",
-                        onClick = { editingItem = null },
-                        modifier = Modifier.weight(1f),
-                    )
+                    TextButton(text = "Отмена", onClick = { editingItem = null }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     TextButton(
                         text = "Сохранить",
@@ -253,21 +266,102 @@ fun AppSpoofScreen(
             Column(modifier = Modifier.fillMaxWidth()) {
                 LazyColumn(modifier = Modifier.height(340.dp)) {
                     items(RandomDevicePresets.presets) { preset ->
-                        PresetRow(
-                            preset = preset,
-                            onClick = {
-                                showPresetsDialog = false
-                                viewModel.applyPreset(preset, ::notify)
-                            },
-                        )
+                        PresetRow(preset = preset) {
+                            showPresetsDialog = false
+                            viewModel.applyPreset(preset, ::notify)
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                TextButton(
-                    text = "Закрыть",
-                    onClick = { showPresetsDialog = false },
+                TextButton(text = "Закрыть", onClick = { showPresetsDialog = false }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+
+    // Region & Carrier picker dialog
+    if (showCarriersDialog) {
+        OverlayDialog(
+            show = true,
+            onDismissRequest = { showCarriersDialog = false },
+            title = "Регион и оператор SIM",
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Автоматически согласует MCC/MNC сети и SIM, IMSI, ICCID (Luhn) и номер телефона.",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { syncTimezoneOnCarrier = !syncTimezoneOnCarrier }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Синхронизировать часовой пояс",
+                        style = MiuixTheme.textStyles.body2,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(checked = syncTimezoneOnCarrier, onCheckedChange = { syncTimezoneOnCarrier = it })
+                }
+                Spacer(Modifier.height(6.dp))
+                LazyColumn(modifier = Modifier.height(310.dp)) {
+                    items(CarrierProfiles.carriers, key = { it.id }) { carrier ->
+                        Surface(
+                            color = MiuixTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable {
+                                showCarriersDialog = false
+                                viewModel.applyCarrier(carrier, syncTimezoneOnCarrier, ::notify)
+                            },
+                        ) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(text = "${carrier.flag} ${carrier.countryName} · ${carrier.name}", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                Text(text = carrier.opCode, style = MiuixTheme.textStyles.footnote2, fontFamily = FontFamily.Monospace, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                TextButton(text = "Закрыть", onClick = { showCarriersDialog = false }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+
+    // Quick save slot dialog
+    if (showQuickSaveDialog) {
+        OverlayDialog(
+            show = true,
+            onDismissRequest = { showQuickSaveDialog = false },
+            title = "Сохранить текущий аккаунт",
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Сохранит данные входа и текущие ID устройства в слот.",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(8.dp))
+                TextField(
+                    value = quickSaveName,
+                    onValueChange = { quickSaveName = it },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    TextButton(text = "Отмена", onClick = { showQuickSaveDialog = false }, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        text = "Сохранить",
+                        onClick = {
+                            val title = quickSaveName
+                            showQuickSaveDialog = false
+                            viewModel.saveCurrentToSlot(title, ::notify)
+                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -286,18 +380,18 @@ fun AppSpoofScreen(
                         onClick = { viewModel.refreshAllAndApply(context, ::notify) },
                         enabled = !isBusy && currentProfile != null,
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Реинкарнация")
+                        Icon(Icons.Filled.Refresh, contentDescription = "Новый образ")
                     }
                     IconButton(
                         onClick = { viewModel.launchTarget(context, ::notify) },
                         enabled = currentProfile != null,
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "Запустить")
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Открыть")
                     }
                 },
             )
         },
-        snackbarHost = { SnackbarHost(state = snackbarHostState) },
+        snackbarHost = { SnackbarHost(state = snackbarHostState, modifier = Modifier.navigationBarsPadding()) },
     ) { innerPadding ->
         if (currentProfile == null) {
             Box(modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding())) {
@@ -306,11 +400,20 @@ fun AppSpoofScreen(
             return@Scaffold
         }
 
+        val modelLabel = listOfNotNull(
+            currentProfile.customDeviceManufacturer ?: currentProfile.identifierValues["build_manufacturer"],
+            currentProfile.customDeviceName ?: currentProfile.identifierValues["build_model"],
+        ).joinToString(" ").ifBlank { "Не задано" }
+        val opCode = currentProfile.identifierValues["sim_operator"].orEmpty()
+            .ifBlank { currentProfile.identifierValues["network_operator"].orEmpty() }
+        val currentCarrier = CarrierProfiles.byOpCode(opCode)
+        val androidIdShort = currentProfile.identifierValues["android_id"]?.take(8) ?: "—"
+
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding()),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding()).navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 28.dp),
         ) {
-            // Top Faker Control Card
+            // 1. Hero Passport Card
             item {
                 Surface(
                     color = MiuixTheme.colorScheme.surfaceContainerHigh,
@@ -318,59 +421,112 @@ fun AppSpoofScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            AppIconBadge(viewModel.appInfo, size = 46)
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            AppIconBadge(viewModel.appInfo, size = 44)
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
+                                Text(viewModel.appInfo.name, style = MiuixTheme.textStyles.title4, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val statusText = when {
+                                    !connected -> "LSPosed не активен"
+                                    !inScope && isEnabled -> "Нажмите, чтобы добавить в Scope"
+                                    isEnabled -> "Подмена активна • Scope OK"
+                                    else -> "Подмена выключена"
+                                }
                                 Text(
-                                    text = viewModel.appInfo.name,
-                                    style = MiuixTheme.textStyles.title4,
+                                    text = statusText,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = if (connected && (inScope || !isEnabled)) MiuixTheme.colorScheme.primary else Color(0xFFF59E0B),
+                                    modifier = Modifier.clickable(enabled = connected && !inScope) { viewModel.requestScope(::notify) },
+                                )
+                            }
+                            Switch(checked = isEnabled, onCheckedChange = { viewModel.setSpoofEnabled(it, ::notify) })
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+                        // Mini passport strip
+                        Surface(
+                            color = MiuixTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "$modelLabel  •  ${currentCarrier?.shortLabel ?: opCode.ifBlank { "SIM не задана" }}",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = viewModel.appInfo.packageName,
-                                    style = MiuixTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
+                                    text = "Android ID: $androidIdShort…  •  Слот: ${activeSlot?.title ?: "не выбран"}",
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    fontFamily = FontFamily.Monospace,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Switch(
-                                checked = isEnabled,
-                                onCheckedChange = { checked -> viewModel.setSpoofEnabled(checked, ::notify) },
-                            )
                         }
 
                         Spacer(Modifier.height(10.dp))
-
-                        val statusText = when {
-                            !connected -> "LSPosed не активен — включите модуль в LSPosed Manager"
-                            !inScope && isEnabled -> "Приложение ещё не в Scope LSPosed (нажмите, чтобы добавить)"
-                            isEnabled -> "Подмена активна • LSPosed Scope OK"
-                            else -> "Подмена выключена (данные готовы, включите тумблер или «Обновить»)"
+                        // Live Consistency Banner
+                        if (issues.isEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Профиль согласован (SIM, IMEI, Bluetooth)",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = Color(0xFF10B981),
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        } else {
+                            Surface(
+                                color = Color(0xFFF59E0B).copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.4f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Filled.Warning, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Найдены расхождения (${issues.size})",
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFFF59E0B),
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            text = "Починить",
+                                            onClick = { viewModel.fixConsistency(::notify) },
+                                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                                        )
+                                    }
+                                    issues.take(3).forEach { issue ->
+                                        Text(
+                                            text = "• ${issue.message}",
+                                            style = MiuixTheme.textStyles.footnote2,
+                                            color = MiuixTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                    if (issues.size > 3) {
+                                        Text(
+                                            text = "…и ещё ${issues.size - 3}",
+                                            style = MiuixTheme.textStyles.footnote2,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        Text(
-                            text = statusText,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = if (connected && (inScope || !isEnabled)) {
-                                MiuixTheme.colorScheme.primary
-                            } else {
-                                MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = connected && !inScope) { viewModel.requestScope(::notify) }
-                                .padding(vertical = 2.dp),
-                        )
 
-                        Spacer(Modifier.height(12.dp))
-
-                        // Main Faker "Реинкарнация" button
+                        Spacer(Modifier.height(10.dp))
                         Button(
                             onClick = { viewModel.refreshAllAndApply(context, ::notify) },
                             enabled = !isBusy,
@@ -379,145 +535,319 @@ fun AppSpoofScreen(
                             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (isBusy) {
-                                    "Реинкарнация..."
-                                } else if (autoClear) {
-                                    "Реинкарнация (Новый образ + Сброс)"
-                                } else {
-                                    "Обновить образ + Стоп"
-                                },
+                                if (isBusy) "Обновление…"
+                                else if (autoClear) "Новый образ + Сброс данных"
+                                else "Новый образ + Стоп",
                             )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { viewModel.setAutoClearOnRefresh(!autoClear) }.padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Стирать данные при новом образе",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(checked = autoClear, onCheckedChange = viewModel::setAutoClearOnRefresh)
                         }
 
                         Spacer(Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            QuickActionChip(Icons.Filled.Stop, "Стоп", !isBusy, Modifier.weight(1f)) { viewModel.forceStopTarget(::notify) }
+                            QuickActionChip(Icons.Filled.DeleteSweep, "Очистить", !isBusy, Modifier.weight(1f)) { viewModel.clearTargetData(::notify) }
+                            QuickActionChip(
+                                Icons.Filled.Bookmarks,
+                                if (slots.isEmpty()) "Слоты" else "Слоты (${slots.size})",
+                                !isBusy,
+                                Modifier.weight(1.1f),
+                                onOpenSlots,
+                            )
+                            QuickActionChip(Icons.Filled.PlayArrow, "Открыть", !isBusy, Modifier.weight(1f)) { viewModel.launchTarget(context, ::notify) }
+                        }
+                    }
+                }
+            }
 
-                        // Auto-clear + stop switch right under main button
-                        Row(
+            // 2. Simple / Expert Segmented Toggle
+            item {
+                Surface(
+                    color = MiuixTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ModeTab("Простой", !expertMode, Modifier.weight(1f)) { expertMode = false }
+                        ModeTab("Эксперт (${IdentifierCatalog.allItems.size})", expertMode, Modifier.weight(1f)) { expertMode = true }
+                    }
+                }
+            }
+
+            if (!expertMode) {
+                // SIMPLE MODE: 5 clean cards
+                item {
+                    SimpleSectionCard(
+                        title = "1. Устройство",
+                        subtitle = "$modelLabel • ${currentProfile.identifierValues["ram_mb"]?.toIntOrNull()?.div(1024) ?: "—"} ГБ ОЗУ • ${currentProfile.identifierValues["gl_renderer"].orEmpty().ifBlank { "—" }}",
+                        detail = "IMEI: ${currentProfile.identifierValues["imei"].orEmpty().ifBlank { "—" }}",
+                        actionLabel = "Выбрать",
+                        onAction = { showPresetsDialog = true },
+                    )
+                }
+
+                item {
+                    val imsi = currentProfile.identifierValues["subscriber_id"].orEmpty()
+                    val iccid = currentProfile.identifierValues["iccid"].orEmpty()
+                    val phone = currentProfile.identifierValues["phone_number"].orEmpty()
+                    SimpleSectionCard(
+                        title = "2. Регион и SIM-карта",
+                        subtitle = currentCarrier?.fullLabel ?: "Код оператора: ${opCode.ifBlank { "—" }}",
+                        detail = "Тел: $phone\nIMSI: $imsi • ICCID: ${iccid.take(10)}…",
+                        actionLabel = "Выбрать",
+                        onAction = { showCarriersDialog = true },
+                        secondaryLabel = "Обновить SIM",
+                        onSecondary = { viewModel.regenerateSimGroup(::notify) },
+                    )
+                }
+
+                item {
+                    val wifiMac = currentProfile.identifierValues["wifi_mac"].orEmpty()
+                    val btName = currentProfile.identifierValues["bt_name"].orEmpty()
+                    SimpleSectionCard(
+                        title = "3. Идентификаторы и сеть",
+                        subtitle = "Android ID: $androidIdShort… • BT: $btName",
+                        detail = "Wi-Fi MAC: $wifiMac",
+                        actionLabel = "Новые ID",
+                        onAction = { viewModel.regenerateIdsGroup(::notify) },
+                        secondaryLabel = "Новая сеть",
+                        onSecondary = { viewModel.regenerateNetworkGroup(::notify) },
+                    )
+                }
+
+                item {
+                    val protectionKeys = listOf(
+                        "storage_sandbox", "webview_shield", "proc_virtualize",
+                        "hide_root_apps", "hide_accounts", "sensor_noise",
+                    )
+                    Surface(
+                        color = MiuixTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+                    ) {
+                        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                            Text(
+                                text = "4. Защита и изоляция",
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                            protectionKeys.forEachIndexed { idx, key ->
+                                val item = IdentifierCatalog.itemByKey(key)
+                                val checked = (currentProfile.identifierRules[key] ?: item.defaultRule) != IdentifierRuleType.REAL
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { viewModel.toggleFieldEnabled(key, !checked) }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.label, style = MiuixTheme.textStyles.body2)
+                                        Text(
+                                            text = item.hint,
+                                            style = MiuixTheme.textStyles.footnote2,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Switch(checked = checked, onCheckedChange = { viewModel.toggleFieldEnabled(key, it) })
+                                }
+                                if (idx < protectionKeys.lastIndex) {
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    SimpleSectionCard(
+                        title = "5. Слоты аккаунтов (${slots.size})",
+                        subtitle = activeSlot?.let { "Сейчас активен: ${it.title}" } ?: "Нет активного слота — можно сохранить текущий вход",
+                        detail = "Сохраняет данные приложения вместе с ID устройства для переключения в 1 тап.",
+                        actionLabel = "Открыть слоты",
+                        onAction = onOpenSlots,
+                        secondaryLabel = "Сохранить текущий",
+                        onSecondary = { showQuickSaveDialog = true },
+                    )
+                }
+            } else {
+                // EXPERT MODE: collapsible accordions + clear Фикс / Авто chips
+                item {
+                    val totalFields = IdentifierCatalog.allItems.size
+                    val activeFields = IdentifierCatalog.allItems.count { item ->
+                        (currentProfile.identifierRules[item.key] ?: item.defaultRule) != IdentifierRuleType.REAL
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Включено: $activeFields / $totalFields",
+                            style = MiuixTheme.textStyles.footnote1,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(text = "Все вкл", onClick = { viewModel.setAllFieldsEnabled(true, ::notify) })
+                        Spacer(Modifier.width(4.dp))
+                        TextButton(text = "Снять все", onClick = { viewModel.setAllFieldsEnabled(false, ::notify) })
+                    }
+                }
+
+                IdentifierCatalog.groups.forEach { group ->
+                    val isExpanded = expandedGroups[group.title] == true
+                    val groupActive = group.items.count { item ->
+                        (currentProfile.identifierRules[item.key] ?: item.defaultRule) != IdentifierRuleType.REAL
+                    }
+                    val groupHasIssue = group.items.any { it.key in issueKeys }
+
+                    item(key = "hdr_${group.title}") {
+                        Surface(
+                            color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { viewModel.setAutoClearOnRefresh(!autoClear) }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .clickable { expandedGroups[group.title] = !isExpanded },
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(group.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                if (groupHasIssue) {
+                                    Icon(Icons.Filled.Warning, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                }
                                 Text(
-                                    text = "Полная очистка при реинкарнации",
-                                    style = MiuixTheme.textStyles.body2,
-                                )
-                                Text(
-                                    text = "Стирает data, внешние метки и виртуальную песочницу",
+                                    text = "$groupActive/${group.items.size}",
                                     style = MiuixTheme.textStyles.footnote2,
+                                    fontFamily = FontFamily.Monospace,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
+                                Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
-                            Switch(
-                                checked = autoClear,
-                                onCheckedChange = viewModel::setAutoClearOnRefresh,
-                            )
                         }
+                    }
 
-                        Spacer(Modifier.height(10.dp))
-
-                        // Secondary quick action row: Стоп | Сброс | Модель | Слоты | Старт
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            QuickActionChip(
-                                icon = Icons.Filled.Stop,
-                                label = "Стоп",
-                                enabled = !isBusy,
-                                modifier = Modifier.weight(1f),
-                                onClick = { viewModel.forceStopTarget(::notify) },
-                            )
-                            QuickActionChip(
-                                icon = Icons.Filled.DeleteSweep,
-                                label = "Сброс",
-                                enabled = !isBusy,
-                                modifier = Modifier.weight(1f),
-                                onClick = { viewModel.clearTargetData(::notify) },
-                            )
-                            QuickActionChip(
-                                icon = Icons.Filled.Smartphone,
-                                label = "Модель",
-                                enabled = !isBusy,
-                                modifier = Modifier.weight(1f),
-                                onClick = { showPresetsDialog = true },
-                            )
-                            QuickActionChip(
-                                icon = Icons.Filled.Bookmarks,
-                                label = if (slots.isEmpty()) "Слоты" else "Слоты (${slots.size})",
-                                enabled = !isBusy,
-                                modifier = Modifier.weight(1f),
-                                onClick = onOpenSlots,
-                            )
-                            QuickActionChip(
-                                icon = Icons.Filled.PlayArrow,
-                                label = "Старт",
-                                enabled = !isBusy,
-                                modifier = Modifier.weight(1f),
-                                onClick = { viewModel.launchTarget(context, ::notify) },
+                    if (isExpanded) {
+                        items(group.items, key = { it.key }) { item ->
+                            val rule = currentProfile.identifierRules[item.key] ?: item.defaultRule
+                            val stored = currentProfile.identifierValues[item.key].orEmpty()
+                            val isSpoofed = rule != IdentifierRuleType.REAL
+                            val isRandomPerLaunch = rule == IdentifierRuleType.RANDOM_PER_LAUNCH
+                            val hasIssue = item.key in issueKeys
+                            val displayValue = when {
+                                !isSpoofed -> "Выкл (реальное)"
+                                isRandomPerLaunch -> "Новый при каждом запуске"
+                                else -> stored.ifBlank { "Не задано — нажмите ↻" }
+                            }
+                            SpoofFieldRow(
+                                label = item.label,
+                                hint = item.hint,
+                                value = displayValue,
+                                isSpoofed = isSpoofed,
+                                isRandomPerLaunch = isRandomPerLaunch,
+                                hasIssue = hasIssue,
+                                onToggleActive = { checked -> viewModel.toggleFieldEnabled(item.key, checked) },
+                                onRowClick = { editingItem = item },
+                                onToggleRandomMode = { viewModel.toggleFieldRandomMode(item.key, ::notify) },
+                                onRandomizeClick = { viewModel.regenerateSingle(item.key, ::notify) },
                             )
                         }
                     }
                 }
             }
+        }
+    }
+}
 
-            // Active fields summary + Select All / Deselect All bar
-            item {
-                val totalFields = IdentifierCatalog.allItems.size
-                val activeFields = IdentifierCatalog.allItems.count { item ->
-                    val rule = currentProfile.identifierRules[item.key] ?: item.defaultRule
-                    rule != IdentifierRuleType.REAL
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Параметры: $activeFields / $totalFields",
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+@Composable
+private fun ModeTab(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        color = if (selected) MiuixTheme.colorScheme.primary else Color.Transparent,
+        shape = RoundedCornerShape(9.dp),
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SimpleSectionCard(
+    title: String,
+    subtitle: String,
+    detail: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
+) {
+    Surface(
+        color = MiuixTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(subtitle, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurface)
+            if (detail.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = detail,
+                    style = MiuixTheme.textStyles.footnote2,
+                    fontFamily = FontFamily.Monospace,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    text = actionLabel,
+                    onClick = onAction,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+                if (secondaryLabel != null && onSecondary != null) {
+                    TextButton(
+                        text = secondaryLabel,
+                        onClick = onSecondary,
                         modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = "Все вкл",
-                        onClick = { viewModel.setAllFieldsEnabled(true, ::notify) },
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    TextButton(
-                        text = "Снять все",
-                        onClick = { viewModel.setAllFieldsEnabled(false, ::notify) },
-                    )
-                }
-            }
-
-            // All spoofed identifiers directly on the same screen!
-            IdentifierCatalog.groups.forEach { group ->
-                item { SectionHeader(group.title) }
-                items(group.items, key = { it.key }) { item ->
-                    val rule = currentProfile.identifierRules[item.key] ?: item.defaultRule
-                    val stored = currentProfile.identifierValues[item.key].orEmpty()
-                    val isSpoofed = rule != IdentifierRuleType.REAL
-                    val isRandomPerLaunch = rule == IdentifierRuleType.RANDOM_PER_LAUNCH
-                    val displayValue = when {
-                        !isSpoofed && stored.isNotBlank() -> "Выкл (реальное) • $stored"
-                        !isSpoofed -> "Выкл (реальное)"
-                        isRandomPerLaunch -> "Рандом при каждом запуске"
-                        else -> stored.ifBlank { "Не задано — нажмите ↻" }
-                    }
-                    SpoofFieldRow(
-                        label = item.label,
-                        value = displayValue,
-                        isSpoofed = isSpoofed,
-                        isRandomPerLaunch = isRandomPerLaunch,
-                        onToggleActive = { checked -> viewModel.toggleFieldEnabled(item.key, checked) },
-                        onRowClick = { editingItem = item },
-                        onToggleRandomMode = { viewModel.toggleFieldRandomMode(item.key, ::notify) },
-                        onRandomizeClick = { viewModel.regenerateSingle(item.key, ::notify) },
                     )
                 }
             }
@@ -563,102 +893,95 @@ private fun QuickActionChip(
 @Composable
 private fun SpoofFieldRow(
     label: String,
+    hint: String,
     value: String,
     isSpoofed: Boolean,
     isRandomPerLaunch: Boolean,
+    hasIssue: Boolean,
     onToggleActive: (Boolean) -> Unit,
     onRowClick: () -> Unit,
     onToggleRandomMode: () -> Unit,
     onRandomizeClick: () -> Unit,
 ) {
     Surface(
-        color = if (isSpoofed) {
-            MiuixTheme.colorScheme.surfaceContainer
-        } else {
-            MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)
-        },
+        color = if (isSpoofed) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
         shape = RoundedCornerShape(12.dp),
+        border = if (hasIssue) BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.6f)) else null,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 3.dp)
             .clickable(onClick = onRowClick),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Active checkmark (галка)
             Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clickable { onToggleActive(!isSpoofed) },
+                modifier = Modifier.size(34.dp).clickable { onToggleActive(!isSpoofed) },
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
                     color = if (isSpoofed) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainerHigh,
                     shape = RoundedCornerShape(7.dp),
                     border = if (isSpoofed) null else BorderStroke(1.5.dp, MiuixTheme.colorScheme.outline),
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(21.dp),
                 ) {
                     if (isSpoofed) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = "Активно",
-                                tint = MiuixTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(15.dp),
-                            )
+                            Icon(Icons.Filled.Check, contentDescription = "Активно", tint = MiuixTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
             }
 
             Spacer(Modifier.width(6.dp))
-
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = label,
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = FontWeight.Medium,
-                    color = if (isSpoofed) {
-                        MiuixTheme.colorScheme.onSurface
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    },
+                    color = if (isSpoofed) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
+                if (hint.isNotBlank()) {
+                    Text(
+                        text = hint,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = value,
                     style = MiuixTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
-                    color = if (isSpoofed) {
-                        MiuixTheme.colorScheme.primary
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    color = when {
+                        hasIssue -> Color(0xFFF59E0B)
+                        isSpoofed -> MiuixTheme.colorScheme.primary
+                        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
                     },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            IconButton(onClick = onToggleRandomMode) {
-                Icon(
-                    imageVector = Icons.Filled.Shuffle,
-                    contentDescription = "Рандом при каждом запуске",
-                    tint = if (isRandomPerLaunch) {
-                        MiuixTheme.colorScheme.primary
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantActions
-                    },
-                    modifier = Modifier.size(19.dp),
-                )
+            if (isSpoofed) {
+                Surface(
+                    color = if (isRandomPerLaunch) MiuixTheme.colorScheme.primary.copy(alpha = 0.18f) else MiuixTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.clickable(onClick = onToggleRandomMode).padding(end = 2.dp),
+                ) {
+                    Text(
+                        text = if (isRandomPerLaunch) "Авто" else "Фикс",
+                        style = MiuixTheme.textStyles.footnote2,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isRandomPerLaunch) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    )
+                }
             }
             IconButton(onClick = onRandomizeClick) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Сгенерировать случайное значение",
-                    tint = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
+                Icon(Icons.Filled.Refresh, contentDescription = "Обновить значение", tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
             }
         }
     }
@@ -672,24 +995,20 @@ private fun PresetRow(
     Surface(
         color = MiuixTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(10.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onClick),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = "${preset.manufacturer} ${preset.model}",
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = "${preset.device} • Android ${preset.androidVersion} • ${preset.ramMb / 1024} ГБ • ${preset.glRenderer}",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("${preset.manufacturer} ${preset.model}", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                Text(
+                    text = "${preset.device} • Android ${preset.androidVersion} • ${preset.ramMb / 1024} ГБ • ${preset.glRenderer}",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
         }
     }
 }

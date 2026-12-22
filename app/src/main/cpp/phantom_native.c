@@ -239,6 +239,36 @@ static int maybe_fake_proc_sys_fd(const char *pathname) {
         if (n > 0) return make_memfd_text("ph_soc_sn", buf, (size_t)n);
     }
 
+    if (strncmp(pathname, "/sys/devices/system/cpu/cpu", 27) == 0) {
+        const char *p = pathname + 27;
+        char *endp = NULL;
+        long cpu_idx = strtol(p, &endp, 10);
+        if (endp > p && cpu_idx >= 0 && cpu_idx < 16 && strncmp(endp, "/cpufreq/", 9) == 0) {
+            const char *leaf = endp + 9;
+            int is_min = (strcmp(leaf, "cpuinfo_min_freq") == 0 || strcmp(leaf, "scaling_min_freq") == 0);
+            int is_max = (strcmp(leaf, "cpuinfo_max_freq") == 0 || strcmp(leaf, "scaling_max_freq") == 0);
+            if (is_min || is_max) {
+                long freq_khz = 384000;
+                if (is_max) {
+                    if (strstr(g_soc_hardware, "SM8750") != NULL) {
+                        freq_khz = (cpu_idx >= 6) ? 4473600 : 3532800;
+                    } else if (strstr(g_soc_hardware, "SM8650") != NULL) {
+                        freq_khz = (cpu_idx == 7) ? 3398400 : ((cpu_idx >= 2) ? 3148800 : 2265600);
+                    } else if (strstr(g_soc_hardware, "Tensor G5") != NULL) {
+                        freq_khz = (cpu_idx == 7) ? 3780000 : ((cpu_idx >= 2) ? 3050000 : 2250000);
+                    } else if (strstr(g_soc_hardware, "Tensor G4") != NULL) {
+                        freq_khz = (cpu_idx == 7) ? 3105000 : ((cpu_idx >= 4) ? 2600000 : 1950000);
+                    } else {
+                        freq_khz = (cpu_idx >= 6) ? 2800000 : 2000000;
+                    }
+                }
+                char fbuf[32];
+                int n = snprintf(fbuf, sizeof(fbuf), "%ld\n", freq_khz);
+                if (n > 0) return make_memfd_text("ph_cpufreq", fbuf, (size_t)n);
+            }
+        }
+    }
+
     if (strcmp(pathname, "/proc/cpuinfo") == 0) {
         char *raw = NULL;
         size_t raw_len = 0;

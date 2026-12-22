@@ -242,8 +242,13 @@ class PhantomHook : XposedModule() {
         val procStr = resolveValue(identifiers, "proc_virtualize", seed, preset)
         val procVirtOn = procStr != null && !procStr.equals("off", ignoreCase = true) && procStr != "0"
 
+        val (socManufacturer, socModel) = deriveSocInfo(preset)
         if (isProfileSpoofed) {
             setBuildField("BOOTLOADER", "unknown")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setBuildField("SOC_MODEL", socModel)
+                setBuildField("SOC_MANUFACTURER", socManufacturer)
+            }
             runCatching {
                 setStaticFinalField(Build.VERSION::class.java, "SECURITY_PATCH", preset.securityPatch)
             }.onFailure { logWarn("failed to spoof Build.VERSION.SECURITY_PATCH", it) }
@@ -272,6 +277,8 @@ class PhantomHook : XposedModule() {
             firstApiLevel = if (isProfileSpoofed) preset.firstApiLevel.toString() else null,
             securityPatch = if (isProfileSpoofed) preset.securityPatch else null,
             kernelRelease = if (isProfileSpoofed || procVirtOn) preset.kernelRelease else null,
+            socModel = if (isProfileSpoofed) socModel else null,
+            socManufacturer = if (isProfileSpoofed) socManufacturer else null,
         )
         if (propMap.isNotEmpty() || isNonXiaomi) {
             hookSystemProperties(propMap, isNonXiaomi, classLoader)
@@ -306,6 +313,8 @@ class PhantomHook : XposedModule() {
         firstApiLevel: String? = null,
         securityPatch: String? = null,
         kernelRelease: String? = null,
+        socModel: String? = null,
+        socManufacturer: String? = null,
     ): Map<String, String> {
         val map = LinkedHashMap<String, String>()
         if (model != null) {
@@ -389,7 +398,28 @@ class PhantomHook : XposedModule() {
         if (kernelRelease != null) {
             map["ro.build.kernel.id"] = kernelRelease
         }
+        if (socModel != null) {
+            map["ro.soc.model"] = socModel
+        }
+        if (socManufacturer != null) {
+            map["ro.soc.manufacturer"] = socManufacturer
+        }
         return map
+    }
+
+    private fun deriveSocInfo(preset: DevicePresetSpec): Pair<String, String> {
+        val hw = preset.socHardware
+        return when {
+            hw.contains("SM8750-AB", ignoreCase = true) -> "QTI" to "SM8750-AB"
+            hw.contains("SM8750", ignoreCase = true) -> "QTI" to "SM8750"
+            hw.contains("SM8650-AB", ignoreCase = true) -> "QTI" to "SM8650-AB"
+            hw.contains("SM8650", ignoreCase = true) -> "QTI" to "SM8650"
+            hw.contains("Tensor G5", ignoreCase = true) -> "Google" to "Tensor G5"
+            hw.contains("Tensor G4", ignoreCase = true) -> "Google" to "Tensor G4"
+            hw.contains("MediaTek", ignoreCase = true) -> "Mediatek" to preset.hardware.uppercase()
+            hw.contains("Qualcomm", ignoreCase = true) -> "QTI" to hw.substringAfterLast(' ')
+            else -> preset.manufacturer to preset.hardware
+        }
     }
 
     private fun hookSystemProperties(
@@ -448,10 +478,19 @@ class PhantomHook : XposedModule() {
         val renderer = resolveValue(identifiers, "gl_renderer", seed, preset)
         if (vendor == null && renderer == null) return
 
+        val glVersion = when {
+            renderer?.contains("Adreno", ignoreCase = true) == true || vendor?.contains("Qualcomm", ignoreCase = true) == true ->
+                "OpenGL ES 3.2 V@0800.0 (GIT@8a4d2c1f, I3f2a9b1e4c, 1732104820) (Date:11/20/24)"
+            renderer?.contains("PowerVR", ignoreCase = true) == true ->
+                "OpenGL ES 3.2 build 1.19@6542100"
+            else -> null
+        }
+
         val glHooker = XposedInterface.Hooker { chain ->
             when (chain.getArg(0) as? Int) {
                 GLES20.GL_VENDOR -> vendor ?: chain.proceed()
                 GLES20.GL_RENDERER -> renderer ?: chain.proceed()
+                GLES20.GL_VERSION -> glVersion ?: chain.proceed()
                 else -> chain.proceed()
             }
         }
@@ -834,30 +873,45 @@ class PhantomHook : XposedModule() {
         hookTelephonyMethod(tm, identifiers, "network_operator", "getNetworkOperator", seed, preset)
         hookTelephonyMethod(tm, identifiers, "sim_operator", "getSimOperator", seed, preset)
 
-        val opCode = resolveValue(identifiers, "sim_operator", seed, preset)
+        val simOpCode = resolveValue(identifiers, "sim_operator", seed, preset)
             ?: resolveValue(identifiers, "network_operator", seed, preset)
-        val opName = operatorNameFor(opCode)
-        val mccStr = opCode?.takeIf { it.length >= 5 }?.substring(0, 3)
-        val mncStr = opCode?.takeIf { it.length >= 5 }?.substring(3)
-        if (opName != null) {
-            hookZeroAndInt(tm, "getNetworkOperatorName", opName)
-            hookZeroAndInt(tm, "getSimOperatorName", opName)
+        val netOpCode = resolveValue(identifiers, "network_operator", seed, preset)
+            ?: simOpCode
+        val simCarrier = com.neuromaniac.phantom.data.model.CarrierProfiles.byOpCode(simOpCode)
+        val netCarrier = com.neuromaniac.phantom.data.model.CarrierProfiles.byOpCode(netOpCode)
+        val simOpName = simCarrier?.name
+        val netOpName = netCarrier?.name
+        val simIso = simCarrier?.countryCode?.lowercase()
+        val netIso = netCarrier?.countryCode?.lowercase()
+        val mccStr = simOpCode?.takeIf { it.length >= 5 }?.substring(0, 3)
+        val mncStr = simOpCode?.takeIf { it.length >= 5 }?.substring(3)
+        if (netOpName != null) {
+            hookZeroAndInt(tm, "getNetworkOperatorName", netOpName)
+        }
+        if (netIso != null) {
+            hookZeroAndInt(tm, "getNetworkCountryIso", netIso)
+        }
+        if (simIso != null) {
+            hookZeroAndInt(tm, "getSimCountryIso", simIso)
+        }
+        if (simOpName != null) {
+            hookZeroAndInt(tm, "getSimOperatorName", simOpName)
             runCatching {
-                hookSafe("TM.getSimCarrierIdName", tm.getMethod("getSimCarrierIdName"), XposedInterface.Hooker { opName })
+                hookSafe("TM.getSimCarrierIdName", tm.getMethod("getSimCarrierIdName"), XposedInterface.Hooker { simOpName })
             }
             runCatching {
-                hookSafe("TM.getSimSpecificCarrierIdName", tm.getMethod("getSimSpecificCarrierIdName"), XposedInterface.Hooker { opName })
+                hookSafe("TM.getSimSpecificCarrierIdName", tm.getMethod("getSimSpecificCarrierIdName"), XposedInterface.Hooker { simOpName })
             }
         }
-        if (opCode != null || opName != null) {
+        if (netOpCode != null || netOpName != null) {
             runCatching {
                 val ss = Class.forName("android.telephony.ServiceState")
-                if (opName != null) {
-                    hookSafe("ServiceState.getOperatorAlphaLong", ss.getMethod("getOperatorAlphaLong"), XposedInterface.Hooker { opName })
-                    hookSafe("ServiceState.getOperatorAlphaShort", ss.getMethod("getOperatorAlphaShort"), XposedInterface.Hooker { opName })
+                if (netOpName != null) {
+                    hookSafe("ServiceState.getOperatorAlphaLong", ss.getMethod("getOperatorAlphaLong"), XposedInterface.Hooker { netOpName })
+                    hookSafe("ServiceState.getOperatorAlphaShort", ss.getMethod("getOperatorAlphaShort"), XposedInterface.Hooker { netOpName })
                 }
-                if (opCode != null) {
-                    hookSafe("ServiceState.getOperatorNumeric", ss.getMethod("getOperatorNumeric"), XposedInterface.Hooker { opCode })
+                if (netOpCode != null) {
+                    hookSafe("ServiceState.getOperatorNumeric", ss.getMethod("getOperatorNumeric"), XposedInterface.Hooker { netOpCode })
                 }
             }
         }
@@ -872,9 +926,12 @@ class PhantomHook : XposedModule() {
             if (phone != null) {
                 hookSafe("SubscriptionInfo.getNumber", sub.getMethod("getNumber"), XposedInterface.Hooker { phone })
             }
-            if (opName != null) {
-                hookSafe("SubscriptionInfo.getCarrierName", sub.getMethod("getCarrierName"), XposedInterface.Hooker { opName })
-                hookSafe("SubscriptionInfo.getDisplayName", sub.getMethod("getDisplayName"), XposedInterface.Hooker { opName })
+            if (simIso != null) {
+                runCatching { hookSafe("SubscriptionInfo.getCountryIso", sub.getMethod("getCountryIso"), XposedInterface.Hooker { simIso }) }
+            }
+            if (simOpName != null) {
+                hookSafe("SubscriptionInfo.getCarrierName", sub.getMethod("getCarrierName"), XposedInterface.Hooker { simOpName })
+                hookSafe("SubscriptionInfo.getDisplayName", sub.getMethod("getDisplayName"), XposedInterface.Hooker { simOpName })
             }
             if (mccStr != null) {
                 runCatching { hookSafe("SubscriptionInfo.getMccString", sub.getMethod("getMccString"), XposedInterface.Hooker { mccStr }) }
@@ -914,15 +971,8 @@ class PhantomHook : XposedModule() {
         }
     }
 
-    private fun operatorNameFor(code: String?): String? = when (code) {
-        "25001" -> "MTS"
-        "25002" -> "MegaFon"
-        "25099" -> "Beeline"
-        "25020" -> "Tele2"
-        "310260" -> "T-Mobile"
-        "310410" -> "AT&T"
-        else -> null
-    }
+    private fun operatorNameFor(code: String?): String? =
+        com.neuromaniac.phantom.data.model.CarrierProfiles.byOpCode(code)?.name
 
     // ==================== eSIM / EID ====================
 

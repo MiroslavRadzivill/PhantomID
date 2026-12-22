@@ -405,4 +405,134 @@ class AppSpoofViewModel(
             onMessage("Установлена модель: ${preset.manufacturer} ${preset.model}")
         }
     }
+
+    fun applyCarrier(
+        carrier: com.neuromaniac.phantom.data.model.CarrierSpec,
+        syncTimezone: Boolean = true,
+        onMessage: (String) -> Unit,
+    ) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            profileRepository.applyCarrierPreset(current, carrier, syncTimezone = syncTimezone)
+            onMessage("Установлен оператор: ${carrier.fullLabel}")
+        }
+    }
+
+    fun regenerateSimGroup(onMessage: (String) -> Unit) {
+        val current = profile.value ?: return
+        val opCode = current.identifierValues["sim_operator"]
+            ?: current.identifierValues["network_operator"]
+        val carrier = com.neuromaniac.phantom.data.model.CarrierProfiles.byOpCode(opCode)
+            ?: com.neuromaniac.phantom.data.model.CarrierProfiles.carriers.first()
+        viewModelScope.launch {
+            profileRepository.applyCarrierPreset(current, carrier, syncTimezone = false)
+            onMessage("Обновлены данные SIM (${carrier.name})")
+        }
+    }
+
+    fun fixConsistency(onMessage: (String) -> Unit) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            val carrier = profileRepository.fixConsistency(current)
+            onMessage("Профиль согласован (${carrier.shortLabel})")
+        }
+    }
+
+    fun regenerateNetworkGroup(onMessage: (String) -> Unit) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            profileRepository.regenerateNetworkGroup(current)
+            onMessage("Обновлены Wi-Fi и Bluetooth")
+        }
+    }
+
+    fun regenerateIdsGroup(onMessage: (String) -> Unit) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            profileRepository.regenerateIdsGroup(current)
+            onMessage("Обновлены системные и рекламные ID")
+        }
+    }
+
+    fun previewSingleValue(key: String): String {
+        val current = profile.value
+        val seed = System.nanoTime() xor key.hashCode().toLong()
+        val model = current?.customDeviceName ?: current?.identifierValues?.get("build_model")
+        val preset = com.neuromaniac.phantom.data.model.RandomDevicePresets.presets
+            .firstOrNull { it.model.equals(model, ignoreCase = true) }
+        val opCode = current?.identifierValues?.get("sim_operator")
+            ?: current?.identifierValues?.get("network_operator")
+        val carrier = com.neuromaniac.phantom.data.model.CarrierProfiles.byOpCode(opCode)
+        return com.neuromaniac.phantom.data.model.IdentifierValueGenerator.generate(
+            key = key,
+            seed = seed,
+            preset = preset,
+            carrier = carrier,
+        )
+    }
+
+    fun startNewCleanAccount(
+        context: Context,
+        saveCurrentTitle: String?,
+        onMessage: (String) -> Unit,
+    ) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val current = profile.value ?: profileRepository.ensureAppProfile(appId)
+                if (!saveCurrentTitle.isNullOrBlank()) {
+                    val (rulesEncoded, valuesJson) = profileRepository.exportSlotIdentityPair(current)
+                    val modelLabel = listOfNotNull(
+                        current.customDeviceManufacturer ?: current.identifierValues["build_manufacturer"],
+                        current.customDeviceName ?: current.identifierValues["build_model"],
+                    ).joinToString(" ").ifBlank { "Устройство" }
+                    val saveRes = RootAppController.saveSlot(
+                        packageName = appId,
+                        slotId = "slot_${System.currentTimeMillis()}",
+                        title = saveCurrentTitle.trim(),
+                        modelLabel = modelLabel,
+                        rulesEncoded = rulesEncoded,
+                        valuesJson = valuesJson,
+                        deviceModel = current.customDeviceName,
+                        deviceManufacturer = current.customDeviceManufacturer,
+                    )
+                    if (!saveRes.success) {
+                        onMessage("Не удалось сохранить текущий слот: ${saveRes.message}")
+                        return@launch
+                    }
+                }
+                profileRepository.regenerateAllStaticValues(current, activate = true)
+                appPreferences.setActiveSlotId(appId, null)
+                val cleanRes = RootAppController.reincarnateClean(appId)
+                refreshSlots()
+                if (cleanRes.success) {
+                    val updated = profileRepository.observeForApp(appId).first().firstOrNull()
+                    val modelLabel = listOfNotNull(
+                        updated?.customDeviceManufacturer ?: updated?.identifierValues?.get("build_manufacturer"),
+                        updated?.customDeviceName ?: updated?.identifierValues?.get("build_model"),
+                    ).joinToString(" ").ifBlank { "Новый образ" }
+                    PhantomNotifier.postActionNotification(
+                        context = context,
+                        packageName = appId,
+                        appLabel = appInfo.name,
+                        title = "Новый аккаунт: ${appInfo.name}",
+                        shortText = "$modelLabel • данные очищены",
+                        detailText = "Создан новый согласованный профиль ($modelLabel), данные приложения очищены.",
+                    )
+                    onMessage(
+                        if (!saveCurrentTitle.isNullOrBlank()) {
+                            "Слот «${saveCurrentTitle.trim()}» сохранён. Готов новый чистый образ ($modelLabel)"
+                        } else {
+                            "Готов новый чистый образ ($modelLabel)"
+                        },
+                    )
+                } else {
+                    onMessage(cleanRes.message)
+                }
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
 }
