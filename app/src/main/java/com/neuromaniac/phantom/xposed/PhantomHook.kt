@@ -158,6 +158,7 @@ class PhantomHook : XposedModule() {
         hookWifiAndNetwork(identifiers, classLoader, seed, preset)
         hookBluetooth(identifiers, seed, preset)
         hookTelephony(identifiers, seed, preset)
+        hookEsim(identifiers, classLoader, seed, preset)
 
         hookPackageManagerLayer(packageName, identifiers, classLoader, seed, preset)
         hookAccountIsolation(identifiers, seed, preset)
@@ -921,6 +922,49 @@ class PhantomHook : XposedModule() {
         "310260" -> "T-Mobile"
         "310410" -> "AT&T"
         else -> null
+    }
+
+    // ==================== eSIM / EID ====================
+
+    private fun hookEsim(
+        identifiers: JSONObject,
+        classLoader: ClassLoader,
+        seed: Long,
+        preset: DevicePresetSpec,
+    ) {
+        val isProfileSpoofed = listOf(
+            "build_model", "build_brand", "build_manufacturer", "build_device",
+            "build_product", "build_fingerprint", "build_hardware", "build_board",
+        ).any { resolveValue(identifiers, it, seed, preset) != null }
+        if (!isProfileSpoofed) return
+
+        val euiccFeature = PackageManager.FEATURE_TELEPHONY_EUICC
+        runCatching {
+            val apm = Class.forName("android.app.ApplicationPackageManager", false, classLoader)
+            hookSafe("APM.hasSystemFeature1", apm.getMethod("hasSystemFeature", String::class.java)) { chain ->
+                if (chain.getArg(0) == euiccFeature) preset.supportsEsim else chain.proceed()
+            }
+            hookSafe(
+                "APM.hasSystemFeature2",
+                apm.getMethod("hasSystemFeature", String::class.java, Int::class.javaPrimitiveType),
+            ) { chain ->
+                if (chain.getArg(0) == euiccFeature) preset.supportsEsim else chain.proceed()
+            }
+        }.onFailure { logWarn("failed to hook hasSystemFeature(euicc)", it) }
+
+        if (preset.supportsEsim) {
+            val rng = java.util.Random(seed xor 0xE1D0_2026L)
+            val sb = StringBuilder("89049032")
+            while (sb.length < 32) {
+                sb.append(rng.nextInt(10))
+            }
+            val spoofedEid = sb.toString()
+            runCatching {
+                val em = Class.forName("android.telephony.euicc.EuiccManager", false, classLoader)
+                hookSafe("EuiccManager.isEnabled", em.getMethod("isEnabled"), XposedInterface.Hooker { true })
+                hookSafe("EuiccManager.getEid", em.getMethod("getEid"), XposedInterface.Hooker { spoofedEid })
+            }.onFailure { logWarn("failed to hook EuiccManager", it) }
+        }
     }
 
     // ==================== Mini-HMA + Install Timestamp Spoof ====================
