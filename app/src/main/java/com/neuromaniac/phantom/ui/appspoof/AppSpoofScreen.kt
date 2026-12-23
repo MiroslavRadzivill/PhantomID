@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
@@ -63,6 +64,7 @@ import com.neuromaniac.phantom.data.model.IdentifierItem
 import com.neuromaniac.phantom.data.model.IdentifierRuleType
 import com.neuromaniac.phantom.data.model.ProfileConsistencyChecker
 import com.neuromaniac.phantom.data.model.RandomDevicePresets
+import com.neuromaniac.phantom.data.repository.ProfileRepository
 import com.neuromaniac.phantom.ui.components.AppIconBadge
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
@@ -400,14 +402,35 @@ fun AppSpoofScreen(
             return@Scaffold
         }
 
-        val modelLabel = listOfNotNull(
-            currentProfile.customDeviceManufacturer ?: currentProfile.identifierValues["build_manufacturer"],
-            currentProfile.customDeviceName ?: currentProfile.identifierValues["build_model"],
-        ).joinToString(" ").ifBlank { "Не задано" }
+        val activeRandomizable = IdentifierCatalog.allItems.filter { item ->
+            item.key !in ProfileRepository.NON_RANDOMIZABLE_MODE_KEYS &&
+                (currentProfile.identifierRules[item.key] ?: item.defaultRule) != IdentifierRuleType.REAL
+        }
+        val randomCount = activeRandomizable.count { item ->
+            (currentProfile.identifierRules[item.key] ?: item.defaultRule) == IdentifierRuleType.RANDOM_PER_LAUNCH
+        }
+        val isAllRandom = activeRandomizable.isNotEmpty() && randomCount == activeRandomizable.size
+        val isModelRandom = (currentProfile.identifierRules["build_model"] ?: IdentifierRuleType.STATIC) == IdentifierRuleType.RANDOM_PER_LAUNCH
+        val isCarrierRandom = (currentProfile.identifierRules["sim_operator"] ?: IdentifierRuleType.STATIC) == IdentifierRuleType.RANDOM_PER_LAUNCH
+
+        val modelLabel = if (isModelRandom) {
+            "Случайная модель"
+        } else {
+            listOfNotNull(
+                currentProfile.customDeviceManufacturer ?: currentProfile.identifierValues["build_manufacturer"],
+                currentProfile.customDeviceName ?: currentProfile.identifierValues["build_model"],
+            ).joinToString(" ").ifBlank { "Не задано" }
+        }
         val opCode = currentProfile.identifierValues["sim_operator"].orEmpty()
             .ifBlank { currentProfile.identifierValues["network_operator"].orEmpty() }
         val currentCarrier = CarrierProfiles.byOpCode(opCode)
-        val androidIdShort = currentProfile.identifierValues["android_id"]?.take(8) ?: "—"
+        val carrierText = if (isCarrierRandom) {
+            "Случайная SIM"
+        } else {
+            currentCarrier?.shortLabel ?: opCode.ifBlank { "SIM не задана" }
+        }
+        val isAndroidIdRandom = (currentProfile.identifierRules["android_id"] ?: IdentifierRuleType.STATIC) == IdentifierRuleType.RANDOM_PER_LAUNCH
+        val androidIdShort = if (isAndroidIdRandom) "авто" else (currentProfile.identifierValues["android_id"]?.take(8) ?: "—")
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding()).navigationBarsPadding(),
@@ -451,14 +474,14 @@ fun AppSpoofScreen(
                         ) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "$modelLabel  •  ${currentCarrier?.shortLabel ?: opCode.ifBlank { "SIM не задана" }}",
+                                    text = "$modelLabel  •  $carrierText",
                                     style = MiuixTheme.textStyles.footnote1,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "Android ID: $androidIdShort…  •  Слот: ${activeSlot?.title ?: "не выбран"}",
+                                    text = "Android ID: ${if (isAndroidIdRandom) "новый при запуске" else "$androidIdShort…"}  •  Слот: ${activeSlot?.title ?: "не выбран"}",
                                     style = MiuixTheme.textStyles.footnote2,
                                     fontFamily = FontFamily.Monospace,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -469,8 +492,76 @@ fun AppSpoofScreen(
                         }
 
                         Spacer(Modifier.height(10.dp))
+                        // Prominent Master Switch: Randomize on every launch
+                        Surface(
+                            color = if (isAllRandom) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else MiuixTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isAllRandom) MiuixTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                else MiuixTheme.colorScheme.outline.copy(alpha = 0.25f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isBusy) {
+                                    viewModel.setRandomPerLaunchEnabled(!isAllRandom, ::notify)
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Shuffle,
+                                    contentDescription = null,
+                                    tint = if (isAllRandom) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Рандом при каждом запуске",
+                                        style = MiuixTheme.textStyles.body2,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    val randomSubtitle = when {
+                                        isAllRandom -> "Вкл ($randomCount из ${activeRandomizable.size}) • новый при холодном старте"
+                                        randomCount > 0 -> "Частично ($randomCount из ${activeRandomizable.size}) • нажмите, чтобы включить все"
+                                        else -> "Выкл • фиксированные значения"
+                                    }
+                                    Text(
+                                        text = randomSubtitle,
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = if (isAllRandom) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Switch(
+                                    checked = isAllRandom,
+                                    onCheckedChange = { checked ->
+                                        if (!isBusy) viewModel.setRandomPerLaunchEnabled(checked, ::notify)
+                                    },
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
                         // Live Consistency Banner
-                        if (issues.isEmpty()) {
+                        if (isAllRandom) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "На каждый холодный запуск: единая связка модель + SIM + ID",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = Color(0xFF10B981),
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        } else if (issues.isEmpty()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,

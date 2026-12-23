@@ -32,6 +32,8 @@ import android.util.Log
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.neuromaniac.phantom.data.model.CarrierProfiles
+import com.neuromaniac.phantom.data.model.CarrierSpec
 import com.neuromaniac.phantom.data.model.DevicePresetSpec
 import com.neuromaniac.phantom.data.model.IdentifierRuleType
 import com.neuromaniac.phantom.data.model.IdentifierValueGenerator
@@ -74,6 +76,9 @@ class PhantomHook : XposedModule() {
 
     @Volatile
     private var cachedPreset: DevicePresetSpec? = null
+
+    @Volatile
+    private var cachedCarrier: CarrierSpec? = null
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         logInfo("onModuleLoaded process=${param.processName} api=$apiVersion")
@@ -129,13 +134,28 @@ class PhantomHook : XposedModule() {
         if (cachedPreset == null) {
             val seed = System.nanoTime() xor Process.myPid().toLong() xor packageName.hashCode().toLong()
             cachedSeed = seed
-            val configuredModel = identifiers.optJSONObject("build_model")
-                ?.optString("value")
-                ?.takeIf { it.isNotBlank() }
-                ?: config.optString("deviceModel").takeIf { it.isNotBlank() }
+            val buildModelEntry = identifiers.optJSONObject("build_model")
+            val isModelRandom = buildModelEntry?.optString("rule") == IdentifierRuleType.RANDOM_PER_LAUNCH.name
+            val configuredModel = if (isModelRandom) {
+                null
+            } else {
+                buildModelEntry?.optString("value")?.takeIf { it.isNotBlank() }
+                    ?: config.optString("deviceModel").takeIf { it.isNotBlank() }
+            }
             cachedPreset = RandomDevicePresets.presets.firstOrNull {
                 configuredModel != null && it.model.equals(configuredModel, ignoreCase = true)
             } ?: RandomDevicePresets.pick(seed)
+
+            val simOpEntry = identifiers.optJSONObject("sim_operator")
+                ?: identifiers.optJSONObject("network_operator")
+            val isCarrierRandom = simOpEntry?.optString("rule") == IdentifierRuleType.RANDOM_PER_LAUNCH.name
+            val configuredOp = if (isCarrierRandom) {
+                null
+            } else {
+                simOpEntry?.optString("value")?.takeIf { it.isNotBlank() }
+            }
+            cachedCarrier = CarrierProfiles.byOpCode(configuredOp)
+                ?: CarrierProfiles.pick(seed xor 0x5A5A5A5AL)
         }
     }
 
@@ -1825,7 +1845,12 @@ class PhantomHook : XposedModule() {
             IdentifierRuleType.STATIC, IdentifierRuleType.CUSTOM ->
                 entry.optString("value").takeIf { it.isNotBlank() }
             IdentifierRuleType.RANDOM_PER_LAUNCH ->
-                IdentifierValueGenerator.generate(key, seed xor key.hashCode().toLong(), preset)
+                IdentifierValueGenerator.generate(
+                    key = key,
+                    seed = seed xor key.hashCode().toLong(),
+                    preset = preset,
+                    carrier = cachedCarrier,
+                )
         }
         if (resolved != null) {
             resolvedCache[key] = resolved

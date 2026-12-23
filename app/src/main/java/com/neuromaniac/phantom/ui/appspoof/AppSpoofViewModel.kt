@@ -369,6 +369,17 @@ class AppSpoofViewModel(
         }
     }
 
+    fun setRandomPerLaunchEnabled(enabled: Boolean, onMessage: (String) -> Unit) {
+        val current = profile.value ?: return
+        viewModelScope.launch {
+            profileRepository.setRandomPerLaunchEnabled(current, enabled)
+            onMessage(
+                if (enabled) "Рандом при каждом холодном запуске включён"
+                else "Значения зафиксированы (STATIC)",
+            )
+        }
+    }
+
     fun setAllFieldsEnabled(enabled: Boolean, onMessage: (String) -> Unit) {
         val current = profile.value ?: return
         viewModelScope.launch {

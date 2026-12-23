@@ -236,17 +236,30 @@ fun ProfileDetailsScreen(
             }
             LazyColumn {
                 item {
-                    val randomCount = current.identifierRules.values.count {
-                        it == com.neuromaniac.phantom.data.model.IdentifierRuleType.RANDOM_PER_LAUNCH
+                    val randomizable = com.neuromaniac.phantom.data.model.IdentifierCatalog.allItems.filter { item ->
+                        item.key !in com.neuromaniac.phantom.data.repository.ProfileRepository.NON_RANDOMIZABLE_MODE_KEYS &&
+                            (current.identifierRules[item.key] ?: item.defaultRule) != com.neuromaniac.phantom.data.model.IdentifierRuleType.REAL
                     }
+                    val randomCount = randomizable.count { item ->
+                        (current.identifierRules[item.key] ?: item.defaultRule) == com.neuromaniac.phantom.data.model.IdentifierRuleType.RANDOM_PER_LAUNCH
+                    }
+                    val allRandom = randomizable.isNotEmpty() && randomCount == randomizable.size
                     SettingsRow(
                         icon = Icons.Filled.Shuffle,
                         title = "Рандом при каждом запуске",
-                        value = "Включено для $randomCount из ${com.neuromaniac.phantom.data.model.IdentifierCatalog.allItems.size} ID (нажмите, чтобы включить все)",
+                        value = when {
+                            allRandom -> "Включено ($randomCount из ${randomizable.size}) • нажмите, чтобы зафиксировать"
+                            randomCount > 0 -> "Частично ($randomCount из ${randomizable.size}) • нажмите, чтобы включить все"
+                            else -> "Выключено • нажмите, чтобы включить для всех активных ID"
+                        },
                         onClick = {
-                            viewModel.setAllRule(current, com.neuromaniac.phantom.data.model.IdentifierRuleType.RANDOM_PER_LAUNCH)
+                            val enable = !allRandom
+                            viewModel.setRandomPerLaunchEnabled(current, enable)
                             scope.launch {
-                                snackbarHostState.showSnackbar("Все идентификаторы переведены в режим рандома при запуске!")
+                                snackbarHostState.showSnackbar(
+                                    if (enable) "Рандом при каждом холодном запуске включён!"
+                                    else "Значения зафиксированы (STATIC)",
+                                )
                             }
                         },
                     )

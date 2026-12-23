@@ -68,10 +68,15 @@ class AppsViewModel(
             val active = appProfiles.firstOrNull { !it.archived }
             val any = active ?: appProfiles.firstOrNull()
             val isRandom = active?.identifierRules?.values?.any { it == IdentifierRuleType.RANDOM_PER_LAUNCH } == true
-            val modelLabel = active?.let { p ->
-                val mfg = p.identifierValues["build_manufacturer"] ?: p.customDeviceManufacturer
-                val mdl = p.identifierValues["build_model"] ?: p.customDeviceName
-                listOfNotNull(mfg, mdl).filter { it.isNotBlank() }.distinct().joinToString(" ").takeIf { it.isNotBlank() }
+            val isModelRandom = active?.identifierRules?.get("build_model") == IdentifierRuleType.RANDOM_PER_LAUNCH
+            val modelLabel = if (isModelRandom) {
+                null
+            } else {
+                active?.let { p ->
+                    val mfg = p.identifierValues["build_manufacturer"] ?: p.customDeviceManufacturer
+                    val mdl = p.identifierValues["build_model"] ?: p.customDeviceName
+                    listOfNotNull(mfg, mdl).filter { it.isNotBlank() }.distinct().joinToString(" ").takeIf { it.isNotBlank() }
+                }
             }
             AppToggleEntry(
                 app = app,

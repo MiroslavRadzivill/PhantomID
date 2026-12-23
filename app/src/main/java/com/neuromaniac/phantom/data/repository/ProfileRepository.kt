@@ -239,6 +239,43 @@ class ProfileRepository(
         syncExport()
     }
 
+    /**
+     * Master switch for "Randomize on every launch".
+     * Preserves explicitly disabled (REAL) fields and boolean protection toggles.
+     */
+    suspend fun setRandomPerLaunchEnabled(profile: Profile, enabled: Boolean) {
+        val updatedValues = profile.identifierValues.toMutableMap()
+        val seed = System.nanoTime() xor profile.id
+        val preset = currentPresetFor(profile, seed)
+        val carrier = currentCarrierFor(profile, seed)
+        val updatedRules = IdentifierCatalog.allItems.associate { item ->
+            val prev = profile.identifierRules[item.key] ?: item.defaultRule
+            val next = when {
+                item.key in NON_RANDOMIZABLE_MODE_KEYS -> prev
+                prev == IdentifierRuleType.REAL -> IdentifierRuleType.REAL
+                enabled -> IdentifierRuleType.RANDOM_PER_LAUNCH
+                prev == IdentifierRuleType.RANDOM_PER_LAUNCH -> IdentifierRuleType.STATIC
+                else -> prev
+            }
+            if (!enabled && next == IdentifierRuleType.STATIC && updatedValues[item.key].isNullOrBlank()) {
+                updatedValues[item.key] = IdentifierValueGenerator.generate(
+                    item.key,
+                    seed xor item.key.hashCode().toLong(),
+                    preset = preset,
+                    carrier = carrier,
+                )
+            }
+            item.key to next
+        }
+        dao.update(
+            toEntity(profile).copy(
+                identifierRules = encodeRules(updatedRules),
+                identifierValues = encodeValues(updatedValues),
+            ),
+        )
+        syncExport()
+    }
+
     suspend fun regenerateAllStaticValues(profile: Profile, activate: Boolean = false): Profile {
         val seed = System.nanoTime() xor profile.id
         val preset = com.neuromaniac.phantom.data.model.RandomDevicePresets.pick(seed)
@@ -781,5 +818,16 @@ class ProfileRepository(
             .mapNotNull { (appId, id) -> if (id != null) appId to id else null }.toMap()
         val customHooksJson = appPreferences.customHooksJson.first()
         XposedConfigExporter.export(serviceConnection, profiles, activeByApp, customHooksJson)
+    }
+
+    companion object {
+        val NON_RANDOMIZABLE_MODE_KEYS: Set<String> = setOf(
+            "storage_sandbox",
+            "webview_shield",
+            "proc_virtualize",
+            "hide_root_apps",
+            "hide_accounts",
+            "sensor_noise",
+        )
     }
 }

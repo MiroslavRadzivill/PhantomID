@@ -31,13 +31,17 @@ class ProfileDetailsViewModel(
         viewModelScope.launch { profileRepository.setAllIdentifierRules(profile, rule) }
     }
 
+    fun setRandomPerLaunchEnabled(profile: Profile, enabled: Boolean) {
+        viewModelScope.launch { profileRepository.setRandomPerLaunchEnabled(profile, enabled) }
+    }
+
     fun regenerateStatic(profile: Profile) {
         viewModelScope.launch { profileRepository.regenerateAllStaticValues(profile) }
     }
 
     fun clearAppDataAndRandomize(profile: Profile, onDone: (Boolean, String) -> Unit) {
         viewModelScope.launch {
-            profileRepository.setAllIdentifierRules(profile, com.neuromaniac.phantom.data.model.IdentifierRuleType.RANDOM_PER_LAUNCH)
+            profileRepository.setRandomPerLaunchEnabled(profile, true)
             val (ok, msg) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     val proc = Runtime.getRuntime().exec(arrayOf("su", "-c", "pm clear ${profile.appId}"))

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.2
+- **Prominent "Randomize on every launch" switch:** added a dedicated `Switch` card directly inside the Hero Passport card on `AppSpoofScreen` (visible in both Simple and Expert modes) showing exact status (`On / Partial / Off` + cold-launch note).
+- **Coherent per-launch randomization fixes (`PhantomHook.kt`):**
+  - `ensureSeedAndPreset()` now ignores stale `build_model` / `deviceModel` values when `build_model` uses `RANDOM_PER_LAUNCH`, picking a fresh `DevicePresetSpec` per cold process start.
+  - Cached a single `CarrierSpec` per launch and passed it to `IdentifierValueGenerator.generate()`, preventing mismatched operators across SIM, IMSI, ICCID, phone number, and timezone.
+- **Safer master toggle (`ProfileRepository.kt`):** `setRandomPerLaunchEnabled()` preserves explicitly disabled (`REAL`) fields and boolean protection toggles (`storage_sandbox`, `webview_shield`, `proc_virtualize`, `hide_root_apps`, `hide_accounts`, `sensor_noise`).
+- **UI consistency:** upgraded `ProfileDetailsScreen` random row to a proper ON/OFF toggle, updated `ProfileDetailsViewModel.clearAppDataAndRandomize()` to use the safe helper, and updated `AppsViewModel` to show *«Рандом при запуске»* instead of stale model names when `build_model` is random.
+
 ## v1.2.1
 - **Country ISO spoofing:** hooked `TelephonyManager.getNetworkCountryIso()`, `getSimCountryIso()`, and `SubscriptionInfo.getCountryIso()` from `CarrierProfiles` so carrier country flags match the spoofed operator.
 - **SoC identity:** added `Build.SOC_MODEL` / `Build.SOC_MANUFACTURER` (Android 12+) and `ro.soc.model` / `ro.soc.manufacturer` matching the selected preset.
