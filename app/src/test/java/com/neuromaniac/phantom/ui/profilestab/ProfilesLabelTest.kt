@@ -1,5 +1,6 @@
 package com.neuromaniac.phantom.ui.profilestab
 
+import com.neuromaniac.phantom.data.model.AppInfo
 import com.neuromaniac.phantom.data.model.RandomDevicePresets
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -31,18 +32,24 @@ class ProfilesLabelTest {
     }
 
     @Test
-    fun formatGroupSummary_listsAppsAndSpoofMode() {
-        val g = TemplateGroup(
-            groupKey = "k",
-            templateName = "Samsung Galaxy S25 Ultra (SM-S938B)",
-            appNames = listOf("Instagram", "Telegram", "TikTok", "YouTube"),
-            randomCount = 1,
-            profileCount = 4,
-            representativeProfileId = 1L,
-        )
+    fun formatProfileRowSummary_staysCompactAndMarksUninstalled() {
         assertEquals(
-            "Instagram, Telegram, TikTok и ещё 1 • рандом: 1 из 4",
-            formatGroupSummary(g),
+            "Samsung Galaxy S25 Ultra",
+            stripModelCodeSuffix("Samsung Galaxy S25 Ultra (SM-S938B)"),
         )
+        val installed = ProfileRowItem(
+            profileId = 1L,
+            appId = "com.example.utool",
+            appInfo = AppInfo("com.example.utool", "Utool", null, false),
+            appName = "Utool",
+            isInstalled = true,
+            deviceLabel = "Samsung Galaxy S25 Ultra",
+            deviceCode = "SM-S938B",
+            isRandomPerLaunch = false,
+        )
+        assertEquals("Samsung Galaxy S25 Ultra • фикс.", formatProfileRowSummary(installed))
+
+        val removed = installed.copy(isInstalled = false, isRandomPerLaunch = true)
+        assertEquals("Samsung Galaxy S25 Ultra • рандом • удалено", formatProfileRowSummary(removed))
     }
 }

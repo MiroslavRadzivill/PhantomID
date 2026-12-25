@@ -19,7 +19,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.neuromaniac.phantom.PrivacyKitApplication
-import com.neuromaniac.phantom.ui.components.DeviceIconBadge
+import com.neuromaniac.phantom.ui.components.AppIconBadge
 import com.neuromaniac.phantom.ui.components.SearchField
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
@@ -45,13 +45,13 @@ fun ProfilesTabScreen(
             }
         },
     )
-    val groups by viewModel.groups.collectAsState()
+    val items by viewModel.items.collectAsState()
     val query by viewModel.query.collectAsState()
 
     Scaffold(
         topBar = {
             SmallTopAppBar(
-                title = "Профили",
+                title = "Профили (${items.size})",
                 actions = {
                     IconButton(onClick = onCreateProfile) {
                         Icon(Icons.Filled.Add, contentDescription = "Создать профиль")
@@ -66,7 +66,7 @@ fun ProfilesTabScreen(
         ) {
             item {
                 Text(
-                    text = "Под какие устройства маскируются ваши приложения. Нажмите на профиль, чтобы увидеть детали и список.",
+                    text = "Активные маскировки приложений. Нажмите, чтобы настроить.",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -76,14 +76,14 @@ fun ProfilesTabScreen(
                 SearchField(
                     value = query,
                     onValueChange = viewModel::onQueryChange,
-                    placeholder = "Поиск по устройству или приложению...",
+                    placeholder = "Поиск профиля...",
                 )
             }
-            items(groups, key = { it.groupKey }) { group ->
+            items(items, key = { it.profileId }) { item ->
                 BasicComponent(
-                    title = group.templateName,
-                    summary = formatGroupSummary(group),
-                    startAction = { DeviceIconBadge() },
+                    title = item.appName,
+                    summary = formatProfileRowSummary(item),
+                    startAction = { AppIconBadge(item.appInfo) },
                     endActions = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -91,7 +91,7 @@ fun ProfilesTabScreen(
                             tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                         )
                     },
-                    onClick = { onGroupClick(group.representativeProfileId) },
+                    onClick = { onGroupClick(item.profileId) },
                 )
             }
         }

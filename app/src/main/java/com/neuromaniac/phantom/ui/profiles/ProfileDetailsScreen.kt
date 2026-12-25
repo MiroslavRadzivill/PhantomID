@@ -2,13 +2,13 @@ package com.neuromaniac.phantom.ui.profiles
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.neuromaniac.phantom.PrivacyKitApplication
 import com.neuromaniac.phantom.data.model.DeviceTemplateCatalog
 import com.neuromaniac.phantom.data.model.Profile
+import com.neuromaniac.phantom.data.model.RandomDevicePresets
+import com.neuromaniac.phantom.ui.components.AppIconBadge
 import com.neuromaniac.phantom.ui.shortcut.ShortcutLaunchActivity
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
@@ -205,6 +208,7 @@ fun ProfileDetailsScreen(
                     onClick = {
                         if (current.skipLaunchConfirmation) launchWithErrorHandling(current) else showLaunchConfirm = true
                     },
+                    colors = ButtonDefaults.buttonColorsPrimary(),
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                 ) {
                     Icon(Icons.Filled.RocketLaunch, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -219,22 +223,31 @@ fun ProfileDetailsScreen(
                 bottom = innerPadding.calculateBottomPadding(),
             ),
         ) {
+            val friendlyDevice = RandomDevicePresets.friendlyLabel(
+                current.deviceModel(template.name),
+                current.deviceManufacturer(template.manufacturer),
+            )
             Column(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Surface(shape = CircleShape, color = MiuixTheme.colorScheme.primaryContainer, modifier = Modifier.size(64.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = current.name.firstOrNull()?.uppercase() ?: "?",
-                            style = MiuixTheme.textStyles.title2,
-                            color = MiuixTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
-                }
-                Text(text = current.name, style = MiuixTheme.textStyles.title3, modifier = Modifier.padding(top = 12.dp))
+                AppIconBadge(app, size = 64)
+                Text(
+                    text = app.name,
+                    style = MiuixTheme.textStyles.title3,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                Text(
+                    text = current.appId,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
-            LazyColumn {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 24.dp),
+            ) {
                 item {
                     val randomizable = com.neuromaniac.phantom.data.model.IdentifierCatalog.allItems.filter { item ->
                         item.key !in com.neuromaniac.phantom.data.repository.ProfileRepository.NON_RANDOMIZABLE_MODE_KEYS &&
@@ -248,9 +261,9 @@ fun ProfileDetailsScreen(
                         icon = Icons.Filled.Shuffle,
                         title = "Рандом при каждом запуске",
                         value = when {
-                            allRandom -> "Включено ($randomCount из ${randomizable.size}) • нажмите, чтобы зафиксировать"
-                            randomCount > 0 -> "Частично ($randomCount из ${randomizable.size}) • нажмите, чтобы включить все"
-                            else -> "Выключено • нажмите, чтобы включить для всех активных ID"
+                            allRandom -> "Вкл ($randomCount из ${randomizable.size}) • после перезапуска приложения"
+                            randomCount > 0 -> "Частично ($randomCount из ${randomizable.size}) • нажми для всех"
+                            else -> "Выкл • действует после полного перезапуска"
                         },
                         onClick = {
                             val enable = !allRandom
@@ -270,11 +283,11 @@ fun ProfileDetailsScreen(
                     }
                     SettingsRow(
                         icon = Icons.Filled.Refresh,
-                        title = "Обновить устройство (сохранять)",
+                        title = "Новое устройство (без очистки данных)",
                         value = if (staticCount == com.neuromaniac.phantom.data.model.IdentifierCatalog.allItems.size) {
-                            "Сохранено: ${current.deviceLabel(template.name, template.manufacturer)} • Нажмите для смены"
+                            "Сейчас: $friendlyDevice • нажми для смены"
                         } else {
-                            "Сгенерировать новое устройство и сохранять до следующего нажатия"
+                            "Сгенерировать новые ID и сохранить без сброса аккаунта"
                         },
                         onClick = {
                             viewModel.regenerateStatic(current)
@@ -287,8 +300,9 @@ fun ProfileDetailsScreen(
                 item {
                     SettingsRow(
                         icon = Icons.Filled.DeleteSweep,
-                        title = "Очистить данные и сменить на рандом",
-                        value = "Сброс кэша/данных (Root) + новое устройство при запуске",
+                        title = "Очистить данные и включить рандом",
+                        value = "Сброс кэша/данных (Root) + новые ID при запуске",
+                        iconTint = Color(0xFFEF4444),
                         onClick = { showClearDataConfirm = true },
                     )
                 }
@@ -296,7 +310,7 @@ fun ProfileDetailsScreen(
                     SettingsRow(
                         icon = Icons.Filled.Smartphone,
                         title = "Шаблон устройства",
-                        value = current.deviceLabel(template.name, template.manufacturer),
+                        value = friendlyDevice,
                         onClick = { onDeviceTemplateClick(profileId) },
                     )
                 }
@@ -335,11 +349,18 @@ private fun SettingsRow(
     title: String,
     value: String,
     onClick: () -> Unit,
+    iconTint: Color? = null,
 ) {
     ArrowPreference(
         title = title,
         summary = value,
-        startAction = { Icon(icon, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantActions) },
+        startAction = {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = iconTint ?: MiuixTheme.colorScheme.onSurfaceVariantActions,
+            )
+        },
         onClick = onClick,
     )
 }

@@ -3,6 +3,7 @@ package com.neuromaniac.phantom.ui.profilestab
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.neuromaniac.phantom.data.AppResolver
+import com.neuromaniac.phantom.data.model.AppInfo
 import com.neuromaniac.phantom.data.model.DeviceTemplateCatalog
 import com.neuromaniac.phantom.data.model.IdentifierRuleType
 import com.neuromaniac.phantom.data.model.RandomDevicePresets
@@ -16,30 +17,26 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class TemplateGroup(
-    val groupKey: String,
-    val templateName: String,
-    val appNames: List<String>,
-    val randomCount: Int,
-    val profileCount: Int,
-    val representativeProfileId: Long,
+data class ProfileRowItem(
+    val profileId: Long,
+    val appId: String,
+    val appInfo: AppInfo,
+    val appName: String,
+    val isInstalled: Boolean,
+    val deviceLabel: String,
+    val deviceCode: String,
+    val isRandomPerLaunch: Boolean,
 )
 
-internal fun formatGroupSummary(group: TemplateGroup): String {
-    val shown = group.appNames.take(3).joinToString(", ")
-    val extra = group.appNames.size - 3
-    val appsPart = when {
-        group.appNames.isEmpty() -> "Приложений: ${group.profileCount}"
-        extra > 0 -> "$shown и ещё $extra"
-        else -> shown
-    }
-    val modePart = when {
-        group.randomCount == group.profileCount && group.profileCount > 0 -> "рандом при запуске"
-        group.randomCount > 0 -> "рандом: ${group.randomCount} из ${group.profileCount}"
-        else -> "фикс. профиль"
-    }
-    return "$appsPart • $modePart"
+internal fun formatProfileRowSummary(item: ProfileRowItem): String {
+    val mode = if (item.isRandomPerLaunch) "рандом" else "фикс."
+    val suffix = if (item.isInstalled) "" else " • удалено"
+    return "${item.deviceLabel} • $mode$suffix"
 }
+
+/** Strips trailing `(SM-S938B)` for compact single-line summaries in lists. */
+internal fun stripModelCodeSuffix(friendlyLabel: String): String =
+    friendlyLabel.replace(Regex("""\s*\([^)]+\)$"""), "").trim().ifEmpty { friendlyLabel }
 
 class ProfilesTabViewModel(
     profileRepository: ProfileRepository,
@@ -48,57 +45,58 @@ class ProfilesTabViewModel(
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query
 
-    private val _appLabels = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val _appsByPkg = MutableStateFlow<Map<String, AppInfo>>(emptyMap())
 
     init {
         viewModelScope.launch {
-            val labels = withContext(Dispatchers.IO) {
-                appResolver.loadCachedApps().associate { it.packageName to it.name }
+            val cached = withContext(Dispatchers.IO) {
+                appResolver.loadCachedApps().associateBy { it.packageName }
             }
-            if (labels.isNotEmpty()) _appLabels.value = labels
+            if (cached.isNotEmpty()) _appsByPkg.value = cached
             val full = withContext(Dispatchers.IO) {
-                appResolver.listAllApps(includeSystem = true).associate { it.packageName to it.name }
+                appResolver.listAllApps(includeSystem = true).associateBy { it.packageName }
             }
-            if (full.isNotEmpty()) _appLabels.value = full
+            if (full.isNotEmpty()) _appsByPkg.value = full
         }
     }
 
-    val groups: StateFlow<List<TemplateGroup>> = combine(
+    val items: StateFlow<List<ProfileRowItem>> = combine(
         profileRepository.observeAll(),
         _query,
-        _appLabels,
-    ) { profiles, query, labels ->
+        _appsByPkg,
+    ) { profiles, query, appsByPkg ->
         profiles
             .filterNot { it.archived }
-            .groupBy { profile ->
+            .map { profile ->
                 val template = DeviceTemplateCatalog.byId(profile.deviceTemplateId)
                 val rawModel = profile.deviceModel(template.name)
                 val rawMfg = profile.deviceManufacturer(template.manufacturer)
-                RandomDevicePresets.friendlyLabel(rawModel, rawMfg)
-            }
-            .map { (deviceLabel, group) ->
-                val appNames = group
-                    .map { p -> labels[p.appId] ?: p.appId }
-                    .distinct()
-                    .sortedBy { it.lowercase() }
-                val randomCount = group.count { p ->
-                    p.identifierRules.values.any { it == IdentifierRuleType.RANDOM_PER_LAUNCH }
+                val fullDevice = RandomDevicePresets.friendlyLabel(rawModel, rawMfg)
+                val installed = appsByPkg[profile.appId]
+                val resolved = installed ?: appResolver.resolve(profile.appId)
+                val isInstalled = installed != null || resolved.name != profile.appId
+                val isRandom = profile.identifierRules.values.any {
+                    it == IdentifierRuleType.RANDOM_PER_LAUNCH
                 }
-                TemplateGroup(
-                    groupKey = deviceLabel,
-                    templateName = deviceLabel,
-                    appNames = appNames,
-                    randomCount = randomCount,
-                    profileCount = group.size,
-                    representativeProfileId = group.first().id,
+                ProfileRowItem(
+                    profileId = profile.id,
+                    appId = profile.appId,
+                    appInfo = resolved,
+                    appName = resolved.name,
+                    isInstalled = isInstalled,
+                    deviceLabel = stripModelCodeSuffix(fullDevice),
+                    deviceCode = rawModel,
+                    isRandomPerLaunch = isRandom,
                 )
             }
-            .filter { g ->
+            .filter { item ->
                 query.isBlank() ||
-                    g.templateName.contains(query, ignoreCase = true) ||
-                    g.appNames.any { it.contains(query, ignoreCase = true) }
+                    item.appName.contains(query, ignoreCase = true) ||
+                    item.appId.contains(query, ignoreCase = true) ||
+                    item.deviceLabel.contains(query, ignoreCase = true) ||
+                    item.deviceCode.contains(query, ignoreCase = true)
             }
-            .sortedByDescending { it.profileCount }
+            .sortedWith(compareByDescending<ProfileRowItem> { it.isInstalled }.thenBy { it.appName.lowercase() })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun onQueryChange(value: String) {
