@@ -7,6 +7,11 @@
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <permission
+        android:name="com.neuromaniac.permission.READ_CAUSAL_BUS"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.neuromaniac.permission.READ_CAUSAL_BUS" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -44,6 +49,12 @@
         <receiver
             android:name=".data.PhantomActionReceiver"
             android:exported="false" />
+
+        <provider
+            android:name=".data.causal.CausalBusProvider"
+            android:authorities="com.neuromaniac.phantom.causal"
+            android:exported="true"
+            android:permission="com.neuromaniac.permission.READ_CAUSAL_BUS" />
     </application>
 
 </manifest>

@@ -9,6 +9,11 @@ import com.neuromaniac.phantom.data.ProcessSyncState
 import com.neuromaniac.phantom.data.ProfileLauncher
 import com.neuromaniac.phantom.data.RootAppController
 import com.neuromaniac.phantom.data.SessionSlotInfo
+import com.neuromaniac.phantom.data.StaleProcessDetector
+import com.neuromaniac.phantom.data.causal.CausalBusClient
+import com.neuromaniac.phantom.data.causal.CausalBusResult
+import com.neuromaniac.phantom.data.causal.CausalClue
+import com.neuromaniac.phantom.data.causal.CausalSeverity
 import com.neuromaniac.phantom.data.model.AppInfo
 import com.neuromaniac.phantom.data.model.DevicePresetSpec
 import com.neuromaniac.phantom.data.model.IdentifierRuleType
@@ -52,6 +57,12 @@ class AppSpoofViewModel(
     private val _processSyncState = MutableStateFlow<ProcessSyncState>(ProcessSyncState.Checking)
     val processSyncState: StateFlow<ProcessSyncState> = _processSyncState
 
+    private val _causalBusResult = MutableStateFlow<CausalBusResult?>(null)
+    val causalBusResult: StateFlow<CausalBusResult?> = _causalBusResult
+
+    private val _isCheckingCausalBus = MutableStateFlow(false)
+    val isCheckingCausalBus: StateFlow<Boolean> = _isCheckingCausalBus
+
     val activeSlotId: StateFlow<String?> = appPreferences.activeSlotId(appId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -71,6 +82,45 @@ class AppSpoofViewModel(
                 exportedAtMs = meta?.exportedAtMs,
                 configVersion = meta?.configVersion,
             )
+        }
+    }
+
+    fun runCausalBus(context: Context) {
+        if (_isCheckingCausalBus.value) return
+        viewModelScope.launch {
+            _isCheckingCausalBus.value = true
+            try {
+                val nowMs = System.currentTimeMillis()
+                val extras = when (val sync = _processSyncState.value) {
+                    is ProcessSyncState.Stale -> listOf(
+                        CausalClue(
+                            code = "PHANTOM_STALE_PID",
+                            severity = CausalSeverity.WARN,
+                            summary = "Процесс держит старый конфиг (${StaleProcessDetector.formatAgeShort(sync.ageBehindMs)})",
+                            tsMs = sync.exportedAtMs ?: nowMs,
+                        ),
+                    )
+
+                    is ProcessSyncState.IncompleteRestore -> listOf(
+                        CausalClue(
+                            code = "PHANTOM_INCOMPLETE_RESTORE",
+                            severity = CausalSeverity.ERROR,
+                            summary = "Следы прерванного восстановления слота",
+                            tsMs = nowMs,
+                        ),
+                    )
+
+                    else -> emptyList()
+                }
+                _causalBusResult.value = CausalBusClient.queryAll(
+                    context = context.applicationContext,
+                    packageName = appId,
+                    localExtras = extras,
+                    nowMs = nowMs,
+                )
+            } finally {
+                _isCheckingCausalBus.value = false
+            }
         }
     }
 
