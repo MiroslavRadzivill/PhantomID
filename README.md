@@ -45,6 +45,9 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
 ## 🛠️ Build from Source
 
+Requirements: `compileSdk 37`, `minSdk 26`, Gradle `9.4.1`, AGP `9.2.1`, Kotlin `2.2.10`, JDK `17`/`21`.
+CI runs `assembleDebug` and `testDebugUnitTest` via [`.github/workflows/build.yml`](.github/workflows/build.yml).
+
 ```bash
 export KEYSTORE_PATH=/path/to/release.keystore
 export KEY_ALIAS=your_alias
@@ -75,10 +78,10 @@ clang --target=aarch64-linux-android31 -shared -fPIC -O2 -Wall \
 - **Build и системные свойства:** согласованный профиль устройства (`model`, `brand`, `fingerprint`, `serial`, `baseband`/`radio`, `first_api_level`, `SECURITY_PATCH`, `BOOTLOADER`, `kernel.id`) и скрытие `ro.miui.*` для не-Xiaomi пресетов.
 - **Нативный слой (`phantom_native.c`):** `__system_property_*`, виртуализация `/proc/cpuinfo`, `/proc/meminfo`, `/proc/version`, `/sys/devices/soc0/serial_number`, `uname()`, `ioctl(SIOCGIFHWADDR)`, `popen("getprop ...")` и `AMediaDrm_getProperty*`.
 - **DRM, телефония и eSIM:** `MediaDrm` (`deviceUniqueId`, `version` без подмены `securityLevel`), расширенные хуки `TelephonyManager` / `ServiceState` / `SubscriptionInfo`, `WifiInfo`, MAC-адреса, а также `FEATURE_TELEPHONY_EUICC` и `EuiccManager`.
-- **Изоляция и диагностика:** песочница хранилища, WebView Shield, сенсоры, часовой пояс, мультислотовые профили и живая **«Диагностика каналов»** с копированием отчёта.
+- **Изоляция и диагностика:** песочница хранилища, WebView Shield, сенсоры, часовой пояс, транзакционные мультислотовые профили (SHA-256 + откат при ошибке) и живая **«Диагностика каналов»** с копированием отчёта.
 
 ### Установка
-1. Скачай **`PhantomID-v1.2.2.apk`** из [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) и установи *(при переходе со сборки с другим ключом — один раз удали старую версию)*.
+1. Скачай **`PhantomID-v1.2.3.apk`** из [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) и установи *(при переходе со сборки с другим ключом — один раз удали старую версию)*.
 2. Включи **PhantomID** в **LSPosed** и отметь только нужные целевые приложения.
 3. Выбери пресет или настрой профиль, затем принудительно останови целевое приложение.
 

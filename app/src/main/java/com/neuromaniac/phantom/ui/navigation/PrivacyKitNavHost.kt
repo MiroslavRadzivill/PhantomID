@@ -3,6 +3,7 @@ package com.neuromaniac.phantom.ui.navigation
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -47,6 +48,7 @@ private data class BottomTab(val route: String, val label: String, val icon: and
 
 private val bottomTabs = listOf(
     BottomTab(Routes.APPS, "Приложения", Icons.Filled.Apps),
+    BottomTab(Routes.PROFILES, "Профили", Icons.Filled.Layers),
     BottomTab(Routes.SETTINGS, "Настройки", Icons.Filled.Settings),
 )
 

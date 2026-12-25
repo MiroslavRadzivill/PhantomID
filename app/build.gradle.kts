@@ -11,6 +11,10 @@ kotlin {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 android {
     namespace = "com.neuromaniac.phantom"
     compileSdk = 37

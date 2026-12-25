@@ -22,8 +22,6 @@ data class SessionSlotInfo(
 )
 
 object RootAppController {
-    private val validPackageRegex = Regex("^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)*$")
-    private val validSlotRegex = Regex("^[a-zA-Z0-9_-]{1,32}$")
     private const val SLOTS_ROOT = "/data/adb/phantom_slots"
 
     suspend fun forceStop(packageName: String): RootActionResult = runRootCommand(
@@ -52,12 +50,14 @@ object RootAppController {
     )
 
     suspend fun listSlots(packageName: String): List<SessionSlotInfo> = withContext(Dispatchers.IO) {
-        if (!validPackageRegex.matches(packageName)) return@withContext emptyList()
+        if (!SlotMetaCodec.isValidPackageName(packageName)) return@withContext emptyList()
         val pkgDir = "$SLOTS_ROOT/$packageName"
         val script = """
             if [ ! -d "$pkgDir" ]; then exit 0; fi
             for d in "$pkgDir"/*; do
               [ -d "${'$'}d" ] || continue
+              BASE=${'$'}(basename "${'$'}d")
+              case "${'$'}BASE" in .*) continue;; esac
               if [ -f "${'$'}d/meta.json" ]; then
                 SZ=${'$'}(stat -c '%s' "${'$'}d/data.tar" 2>/dev/null || echo 0)
                 echo "___SLOT_BEGIN___"
@@ -81,20 +81,7 @@ object RootAppController {
             if (nl < 0) continue
             val sizeBytes = content.substring(0, nl).trim().toLongOrNull() ?: 0L
             val jsonStr = content.substring(nl + 1).trim()
-            runCatching {
-                val obj = JSONObject(jsonStr)
-                out += SessionSlotInfo(
-                    slotId = obj.getString("slotId"),
-                    title = obj.optString("title", obj.getString("slotId")),
-                    modelLabel = obj.optString("modelLabel", ""),
-                    savedAtMs = obj.optLong("savedAtMs", 0L),
-                    sizeBytes = sizeBytes,
-                    rulesEncoded = obj.optString("rules", ""),
-                    valuesJson = obj.optString("values", "{}"),
-                    deviceModel = obj.optString("deviceModel").takeIf { it.isNotBlank() },
-                    deviceManufacturer = obj.optString("deviceManufacturer").takeIf { it.isNotBlank() },
-                )
-            }
+            SlotMetaCodec.parse(jsonStr, sizeBytes)?.let { out += it }
         }
         out.sortedByDescending { it.savedAtMs }
     }
@@ -109,76 +96,159 @@ object RootAppController {
         deviceModel: String?,
         deviceManufacturer: String?,
     ): RootActionResult = withContext(Dispatchers.IO) {
-        if (!validPackageRegex.matches(packageName) || !validSlotRegex.matches(slotId)) {
+        if (!SlotMetaCodec.isValidPackageName(packageName) || !SlotMetaCodec.isValidSlotId(slotId)) {
             return@withContext RootActionResult(false, "Некорректные параметры слота")
         }
-        val metaJson = JSONObject().apply {
-            put("slotId", slotId)
-            put("title", title)
-            put("modelLabel", modelLabel)
-            put("savedAtMs", System.currentTimeMillis())
-            put("rules", rulesEncoded)
-            put("values", valuesJson)
-            put("deviceModel", deviceModel ?: "")
-            put("deviceManufacturer", deviceManufacturer ?: "")
-        }.toString()
+        val metaJson = SlotMetaCodec.encode(
+            slotId = slotId,
+            title = title,
+            modelLabel = modelLabel,
+            savedAtMs = System.currentTimeMillis(),
+            rulesEncoded = rulesEncoded,
+            valuesJson = valuesJson,
+            deviceModel = deviceModel,
+            deviceManufacturer = deviceManufacturer,
+        )
 
         val metaB64 = android.util.Base64.encodeToString(metaJson.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-        val slotDir = "$SLOTS_ROOT/$packageName/$slotId"
+        val pkgDir = "$SLOTS_ROOT/$packageName"
+        val slotDir = "$pkgDir/$slotId"
         val dataDir = "/data/user/0/$packageName"
         val script = """
             set -e
             am force-stop "$packageName"
             mkdir -p "$slotDir"
+            chmod 700 "$SLOTS_ROOT" "$pkgDir" "$slotDir" 2>/dev/null || true
             if [ -d "$dataDir" ]; then
-              rm -f "$slotDir/data.tar" "$slotDir/tar.err"
-              tar -cf "$slotDir/data.tar" -C "$dataDir" --exclude='./lib' --exclude='./cache' --exclude='./code_cache' . 2>"$slotDir/tar.err" || tar -cf "$slotDir/data.tar" -C "$dataDir" . 2>>"$slotDir/tar.err" || true
-              if [ ! -s "$slotDir/data.tar" ]; then
-                cat "$slotDir/tar.err" >&2 || true
+              TMP_TAR="$slotDir/data.tar.tmp"
+              TMP_SHA="$slotDir/data.sha256.tmp"
+              TAR_ERR="$slotDir/tar.err"
+              rm -f "${'$'}TMP_TAR" "${'$'}TMP_SHA" "${'$'}TAR_ERR"
+              tar -cf "${'$'}TMP_TAR" -C "$dataDir" --exclude='./lib' --exclude='./cache' --exclude='./code_cache' . 2>"${'$'}TAR_ERR" \
+                || tar -cf "${'$'}TMP_TAR" -C "$dataDir" . 2>>"${'$'}TAR_ERR" || true
+              if [ ! -s "${'$'}TMP_TAR" ]; then
+                cat "${'$'}TAR_ERR" >&2 || true
+                rm -f "${'$'}TMP_TAR" "${'$'}TMP_SHA" "${'$'}TAR_ERR"
                 exit 1
               fi
-              rm -f "$slotDir/tar.err"
+              if ! tar -tf "${'$'}TMP_TAR" >/dev/null 2>>"${'$'}TAR_ERR"; then
+                echo "Проверка целостности архива не прошла" >&2
+                cat "${'$'}TAR_ERR" >&2 || true
+                rm -f "${'$'}TMP_TAR" "${'$'}TMP_SHA" "${'$'}TAR_ERR"
+                exit 1
+              fi
+              HASH=${'$'}(sha256sum "${'$'}TMP_TAR" | cut -d' ' -f1)
+              if [ -z "${'$'}HASH" ]; then
+                echo "Не удалось посчитать SHA-256 архива" >&2
+                rm -f "${'$'}TMP_TAR" "${'$'}TMP_SHA" "${'$'}TAR_ERR"
+                exit 1
+              fi
+              echo "${'$'}HASH  data.tar" > "${'$'}TMP_SHA"
+              chmod 600 "${'$'}TMP_TAR" "${'$'}TMP_SHA" 2>/dev/null || true
+              mv -f "${'$'}TMP_TAR" "$slotDir/data.tar"
+              mv -f "${'$'}TMP_SHA" "$slotDir/data.sha256"
+              rm -f "${'$'}TAR_ERR"
             fi
-            echo "$metaB64" | base64 -d > "$slotDir/meta.json"
+            TMP_META="$slotDir/meta.json.tmp"
+            echo "$metaB64" | base64 -d > "${'$'}TMP_META"
+            chmod 600 "${'$'}TMP_META" 2>/dev/null || true
+            mv -f "${'$'}TMP_META" "$slotDir/meta.json"
         """.trimIndent()
         val res = execSu(script)
         if (res.exitCode == 0) {
-            RootActionResult(true, "Слот «$title» сохранён")
+            RootActionResult(true, "Слот «$title» сохранён (SHA-256 проверен)")
         } else {
             RootActionResult(false, "Ошибка сохранения слота: ${res.detail}")
         }
     }
 
     suspend fun restoreSlot(packageName: String, slotId: String): RootActionResult = withContext(Dispatchers.IO) {
-        if (!validPackageRegex.matches(packageName) || !validSlotRegex.matches(slotId)) {
+        if (!SlotMetaCodec.isValidPackageName(packageName) || !SlotMetaCodec.isValidSlotId(slotId)) {
             return@withContext RootActionResult(false, "Некорректный слот")
         }
-        val slotDir = "$SLOTS_ROOT/$packageName/$slotId"
+        val pkgDir = "$SLOTS_ROOT/$packageName"
+        val slotDir = "$pkgDir/$slotId"
         val dataDir = "/data/user/0/$packageName"
         val script = """
             set -e
-            [ -d "$slotDir" ] || { echo "Слот не найден"; exit 1; }
-            am force-stop "$packageName"
-            OWNER=${'$'}(stat -c '%u:%g' "$dataDir" 2>/dev/null || true)
+            [ -d "$slotDir" ] || { echo "Слот не найден" >&2; exit 1; }
             if [ -f "$slotDir/data.tar" ] && [ -d "$dataDir" ]; then
-              find "$dataDir" -mindepth 1 -maxdepth 1 ! -name 'lib' -exec rm -rf {} + 2>/dev/null || true
-              tar -xf "$slotDir/data.tar" -C "$dataDir"
+              if [ ! -s "$slotDir/data.tar" ]; then
+                echo "Архив слота пуст или повреждён" >&2
+                exit 1
+              fi
+              if [ -f "$slotDir/data.sha256" ]; then
+                EXP=${'$'}(cut -d' ' -f1 "$slotDir/data.sha256" | tr -d '[:space:]')
+                ACT=${'$'}(sha256sum "$slotDir/data.tar" | cut -d' ' -f1 | tr -d '[:space:]')
+                if [ -z "${'$'}EXP" ] || [ "${'$'}EXP" != "${'$'}ACT" ]; then
+                  echo "SHA-256 не совпадает — данные приложения не тронуты" >&2
+                  exit 1
+                fi
+              fi
+              if ! tar -tf "$slotDir/data.tar" >/dev/null 2>&1; then
+                echo "Архив data.tar повреждён — данные приложения не тронуты" >&2
+                exit 1
+              fi
+              STAGE="$pkgDir/.restore_tmp"
+              ROLLBACK="$pkgDir/.rollback_tmp"
+              rm -rf "${'$'}STAGE" "${'$'}ROLLBACK"
+              mkdir -p "${'$'}STAGE" "${'$'}ROLLBACK"
+              if ! tar -xf "$slotDir/data.tar" -C "${'$'}STAGE"; then
+                rm -rf "${'$'}STAGE" "${'$'}ROLLBACK"
+                echo "Ошибка распаковки во временную папку — данные не тронуты" >&2
+                exit 1
+              fi
+              am force-stop "$packageName"
+              OWNER=${'$'}(stat -c '%u:%g' "$dataDir" 2>/dev/null || true)
+              rollback() {
+                find "$dataDir" -mindepth 1 -maxdepth 1 ! -name 'lib' -exec rm -rf {} + 2>/dev/null || true
+                for item in "${'$'}ROLLBACK"/* "${'$'}ROLLBACK"/.[!.]* "${'$'}ROLLBACK"/..?*; do
+                  [ -e "${'$'}item" ] || continue
+                  mv "${'$'}item" "$dataDir/" 2>/dev/null || true
+                done
+                if [ -n "${'$'}OWNER" ]; then chown -R "${'$'}OWNER" "$dataDir" 2>/dev/null || true; fi
+                restorecon -R "$dataDir" 2>/dev/null || true
+                rm -rf "${'$'}STAGE" "${'$'}ROLLBACK"
+              }
+              # Move current dataDir entries (except lib) into rollback snapshot on same filesystem.
+              for item in "$dataDir"/* "$dataDir"/.[!.]* "$dataDir"/..?*; do
+                [ -e "${'$'}item" ] || continue
+                BASE=${'$'}(basename "${'$'}item")
+                [ "${'$'}BASE" = "lib" ] && continue
+                if ! mv "${'$'}item" "${'$'}ROLLBACK/"; then
+                  rollback
+                  echo "Не удалось подготовить откат — состояние восстановлено" >&2
+                  exit 1
+                fi
+              done
+              # Move staged entries into place; roll back cleanly on any failure.
+              for item in "${'$'}STAGE"/* "${'$'}STAGE"/.[!.]* "${'$'}STAGE"/..?*; do
+                [ -e "${'$'}item" ] || continue
+                BASE=${'$'}(basename "${'$'}item")
+                [ "${'$'}BASE" = "lib" ] && continue
+                if ! mv "${'$'}item" "$dataDir/"; then
+                  rollback
+                  echo "Ошибка переноса данных слота — выполнен откат" >&2
+                  exit 1
+                fi
+              done
               if [ -n "${'$'}OWNER" ]; then
                 chown -R "${'$'}OWNER" "$dataDir" 2>/dev/null || true
               fi
               restorecon -R "$dataDir" 2>/dev/null || true
+              rm -rf "${'$'}STAGE" "${'$'}ROLLBACK"
             fi
         """.trimIndent()
         val res = execSu(script)
         if (res.exitCode == 0) {
-            RootActionResult(true, "Данные и личность слота восстановлены")
+            RootActionResult(true, "Данные и личность слота восстановлены (с проверкой целостности)")
         } else {
             RootActionResult(false, "Ошибка восстановления: ${res.detail}")
         }
     }
 
     suspend fun deleteSlot(packageName: String, slotId: String): RootActionResult = withContext(Dispatchers.IO) {
-        if (!validPackageRegex.matches(packageName) || !validSlotRegex.matches(slotId)) {
+        if (!SlotMetaCodec.isValidPackageName(packageName) || !SlotMetaCodec.isValidSlotId(slotId)) {
             return@withContext RootActionResult(false, "Некорректный слот")
         }
         val res = execSu("rm -rf \"$SLOTS_ROOT/$packageName/$slotId\"")
@@ -191,26 +261,28 @@ object RootAppController {
 
     suspend fun renameSlot(packageName: String, slot: SessionSlotInfo, newTitle: String): RootActionResult =
         withContext(Dispatchers.IO) {
-            if (!validPackageRegex.matches(packageName) || !validSlotRegex.matches(slot.slotId)) {
+            if (!SlotMetaCodec.isValidPackageName(packageName) || !SlotMetaCodec.isValidSlotId(slot.slotId)) {
                 return@withContext RootActionResult(false, "Некорректный слот")
             }
             val cleanTitle = newTitle.trim()
             if (cleanTitle.isBlank()) {
                 return@withContext RootActionResult(false, "Название не может быть пустым")
             }
-            val metaJson = JSONObject().apply {
-                put("slotId", slot.slotId)
-                put("title", cleanTitle)
-                put("modelLabel", slot.modelLabel)
-                put("savedAtMs", slot.savedAtMs)
-                put("rules", slot.rulesEncoded)
-                put("values", slot.valuesJson)
-                put("deviceModel", slot.deviceModel ?: "")
-                put("deviceManufacturer", slot.deviceManufacturer ?: "")
-            }.toString()
+            val metaJson = SlotMetaCodec.encode(
+                slotId = slot.slotId,
+                title = cleanTitle,
+                modelLabel = slot.modelLabel,
+                savedAtMs = slot.savedAtMs,
+                rulesEncoded = slot.rulesEncoded,
+                valuesJson = slot.valuesJson,
+                deviceModel = slot.deviceModel,
+                deviceManufacturer = slot.deviceManufacturer,
+            )
             val metaB64 = android.util.Base64.encodeToString(metaJson.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
             val slotDir = "$SLOTS_ROOT/$packageName/${slot.slotId}"
-            val res = execSu("[ -d \"$slotDir\" ] && echo \"$metaB64\" | base64 -d > \"$slotDir/meta.json\"")
+            val res = execSu(
+                "set -e; [ -d \"$slotDir\" ]; echo \"$metaB64\" | base64 -d > \"$slotDir/meta.json.tmp\"; chmod 600 \"$slotDir/meta.json.tmp\" 2>/dev/null || true; mv -f \"$slotDir/meta.json.tmp\" \"$slotDir/meta.json\"",
+            )
             if (res.exitCode == 0) {
                 RootActionResult(true, "Переименовано в «$cleanTitle»")
             } else {
@@ -223,7 +295,7 @@ object RootAppController {
         command: String,
         successMessage: String,
     ): RootActionResult = withContext(Dispatchers.IO) {
-        if (!validPackageRegex.matches(packageName)) {
+        if (!SlotMetaCodec.isValidPackageName(packageName)) {
             return@withContext RootActionResult(false, "Некорректное имя пакета: $packageName")
         }
         val res = execSu(command)

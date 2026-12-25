@@ -45,8 +45,8 @@ jobs:
       - name: Build Debug APK
         run: bash ./gradlew --no-daemon assembleDebug
 
-      - name: Run unit tests (if any)
-        run: bash ./gradlew --no-daemon testDebugUnitTest || true
+      - name: Run unit tests
+        run: bash ./gradlew --no-daemon testDebugUnitTest
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

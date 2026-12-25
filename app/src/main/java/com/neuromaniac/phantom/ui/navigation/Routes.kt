@@ -35,4 +35,4 @@ object Routes {
     fun slots(appId: String) = "slots/$appId"
 }
 
-val TOP_LEVEL_ROUTES = setOf(Routes.APPS, Routes.SETTINGS)
+val TOP_LEVEL_ROUTES = setOf(Routes.APPS, Routes.PROFILES, Routes.SETTINGS)
