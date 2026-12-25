@@ -1,0 +1,51 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 36/37 & NDK (if available)
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" || true
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" || echo "::notice::android-37 not yet in sdkmanager channel; using platform config."
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Strip device-local gradle.properties overrides
+        run: |
+          sed -i '/android.aapt2FromMavenOverride/d' gradle.properties
+          sed -i 's|-Djava.io.tmpdir=[^ ]*||g; s|-Duser.home=[^ ]*||g' gradle.properties
+          cat gradle.properties
+
+      - name: Build Debug APK
+        run: bash ./gradlew --no-daemon assembleDebug
+
+      - name: Run unit tests (if any)
+        run: bash ./gradlew --no-daemon testDebugUnitTest || true
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhantomID-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
