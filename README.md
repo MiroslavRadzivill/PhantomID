@@ -20,12 +20,11 @@
 
 | Asset | Size | SHA-256 |
 | --- | --- | --- |
-| [`PhantomID-v1.2.2.apk`](https://github.com/MiroslavRadzivill/PhantomID/releases/latest/download/PhantomID-v1.2.2.apk) | 13.0 MB (`13 004 394` B) | `d741f646ec37fce6399bcf5f74ad540e53b8f5f8dae07d4d7510ebcf7d942bd8` |
-| [`PhantomID-v1.2.2-SHA256SUMS`](https://github.com/MiroslavRadzivill/PhantomID/releases/latest/download/PhantomID-v1.2.2-SHA256SUMS) | 87 B | Checksum file |
+| [`PhantomID.apk`](https://github.com/MiroslavRadzivill/PhantomID/releases/download/v1.2.3/PhantomID.apk) (`v1.2.3`) | 12.4 MB (`13 005 670` B) | `0611baa597c8f10c87903332dbdc72c90cba3fa4fa9368b609af2c7253e2b407` |
 
 > **Signing certificate SHA-256:** `B9:8B:CA:C7:0D:05:E9:82:2A:70:6C:52:35:C6:1B:3E:19:CF:38:98:CA:65:04:CD:55:6D:4B:F3:08:5E:A1:03` (`CN=Neuromaniac AI`)
 
-1. Download **`PhantomID-v1.2.2.apk`** from [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) and install it.
+1. Download **`PhantomID.apk`** (`v1.2.3`) from [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) and install it.
    *(If upgrading from a build signed with a different key, uninstall the old copy once.)*
 2. Enable **PhantomID** in **LSPosed** and select only the target apps you want to profile.
 3. Configure a preset or custom profile inside the app, then force-stop the target app.
@@ -81,7 +80,7 @@ clang --target=aarch64-linux-android31 -shared -fPIC -O2 -Wall \
 - **Изоляция и диагностика:** песочница хранилища, WebView Shield, сенсоры, часовой пояс, транзакционные мультислотовые профили (SHA-256 + откат при ошибке) и живая **«Диагностика каналов»** с копированием отчёта.
 
 ### Установка
-1. Скачай **`PhantomID-v1.2.3.apk`** из [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) и установи *(при переходе со сборки с другим ключом — один раз удали старую версию)*.
+1. Скачай **`PhantomID.apk`** (`v1.2.3`) из [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) и установи *(при переходе со сборки с другим ключом — один раз удали старую версию)*.
 2. Включи **PhantomID** в **LSPosed** и отметь только нужные целевые приложения.
 3. Выбери пресет или настрой профиль, затем принудительно останови целевое приложение.
 
