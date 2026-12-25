@@ -290,6 +290,19 @@ object RootAppController {
             }
         }
 
+    /**
+     * Returns true when a previous interrupted restore left staging or rollback dirs behind.
+     */
+    suspend fun hasIncompleteRestore(packageName: String): Boolean = withContext(Dispatchers.IO) {
+        if (!SlotMetaCodec.isValidPackageName(packageName)) return@withContext false
+        val pkgDir = "$SLOTS_ROOT/$packageName"
+        val res = execSu(
+            "if [ -d \"$pkgDir/.restore_tmp\" ] || [ -d \"$pkgDir/.rollback_tmp\" ]; then echo INCOMPLETE; fi",
+            timeoutMs = 10_000L,
+        )
+        res.exitCode == 0 && res.stdout.contains("INCOMPLETE")
+    }
+
     private suspend fun runRootCommand(
         packageName: String,
         command: String,
@@ -308,11 +321,29 @@ object RootAppController {
 
     private data class ExecRes(val exitCode: Int, val stdout: String, val detail: String)
 
-    private fun execSu(command: String): ExecRes = runCatching {
+    private fun execSu(command: String, timeoutMs: Long = 60_000L): ExecRes = runCatching {
         val process = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
-        val out = process.inputStream.bufferedReader().readText()
-        val err = process.errorStream.bufferedReader().readText()
-        val exitCode = process.waitFor()
+        val outBuf = StringBuilder()
+        val errBuf = StringBuilder()
+        val outThread = Thread {
+            runCatching { process.inputStream.bufferedReader().use { outBuf.append(it.readText()) } }
+        }.apply { isDaemon = true; start() }
+        val errThread = Thread {
+            runCatching { process.errorStream.bufferedReader().use { errBuf.append(it.readText()) } }
+        }.apply { isDaemon = true; start() }
+
+        val finished = process.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            outThread.join(1_000L)
+            errThread.join(1_000L)
+            return@runCatching ExecRes(-1, outBuf.toString(), "таймаут ${timeoutMs / 1000}с")
+        }
+        outThread.join(2_000L)
+        errThread.join(2_000L)
+        val exitCode = process.exitValue()
+        val out = outBuf.toString()
+        val err = errBuf.toString()
         val detail = err.trim().ifBlank { out.trim() }.ifBlank { "код $exitCode" }
         ExecRes(exitCode, out, detail)
     }.getOrElse { error ->

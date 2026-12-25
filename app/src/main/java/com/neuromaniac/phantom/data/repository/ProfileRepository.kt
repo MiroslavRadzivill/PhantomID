@@ -749,30 +749,33 @@ class ProfileRepository(
     suspend fun importFromJson(json: String): Int {
         val root = JSONObject(json)
         val array = root.optJSONArray("profiles") ?: return 0
-        var count = 0
+        val parsed = ArrayList<ProfileEntity>(array.length())
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
-            dao.insert(
-                ProfileEntity(
-                    name = obj.getString("name"),
-                    appId = obj.getString("appId"),
-                    deviceTemplateId = obj.getString("deviceTemplateId"),
-                    profileMode = obj.optString("profileMode", ProfileMode.ISOLATED.name),
-                    identifierRules = encodeRules(decodeRules(obj.optString("identifierRules", ""))),
-                    identifierValues = encodeValues(decodeValues(obj.optString("identifierValues", ""))),
-                    createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                    customDeviceName = obj.takeIf { it.has("customDeviceName") && !it.isNull("customDeviceName") }?.getString("customDeviceName"),
-                    customDeviceManufacturer = obj.takeIf { it.has("customDeviceManufacturer") && !it.isNull("customDeviceManufacturer") }?.getString("customDeviceManufacturer"),
-                    skipLaunchConfirmation = obj.optBoolean("skipLaunchConfirmation", false),
-                    archived = obj.optBoolean("archived", false),
-                    tagColor = obj.takeIf { it.has("tagColor") && !it.isNull("tagColor") }?.getString("tagColor"),
-                    notes = obj.takeIf { it.has("notes") && !it.isNull("notes") }?.getString("notes"),
-                ),
+            parsed += ProfileEntity(
+                name = obj.getString("name"),
+                appId = obj.getString("appId"),
+                deviceTemplateId = obj.getString("deviceTemplateId"),
+                profileMode = obj.optString("profileMode", ProfileMode.ISOLATED.name),
+                identifierRules = encodeRules(decodeRules(obj.optString("identifierRules", ""))),
+                identifierValues = encodeValues(decodeValues(obj.optString("identifierValues", ""))),
+                createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                customDeviceName = obj.takeIf { it.has("customDeviceName") && !it.isNull("customDeviceName") }?.getString("customDeviceName"),
+                customDeviceManufacturer = obj.takeIf { it.has("customDeviceManufacturer") && !it.isNull("customDeviceManufacturer") }?.getString("customDeviceManufacturer"),
+                skipLaunchConfirmation = obj.optBoolean("skipLaunchConfirmation", false),
+                archived = obj.optBoolean("archived", false),
+                tagColor = obj.takeIf { it.has("tagColor") && !it.isNull("tagColor") }?.getString("tagColor"),
+                notes = obj.takeIf { it.has("notes") && !it.isNull("notes") }?.getString("notes"),
             )
-            count++
+        }
+        if (parsed.isEmpty()) return 0
+        database.runInTransaction {
+            kotlinx.coroutines.runBlocking {
+                parsed.forEach { dao.insert(it) }
+            }
         }
         syncExport()
-        return count
+        return parsed.size
     }
 
     suspend fun backfillMissingStaticValues() {
