@@ -1,0 +1,24 @@
+# Отчёт по Задаче 001 + Read-Only Causal Bus v1
+
+Исполнитель: Antigravity.
+
+## Коммиты (в `main`)
+- `8ca08b6` — **Радар рассинхрона процесса** (`StaleProcessDetector`, `XposedConfigExporter` с `exportedAtMs`/`configVersion`/`payloadHash`, `RootAppController.inspectProcessSync`, `ProcessSyncBanner`, `StaleProcessDetectorTest`). CI `51791283910` = `success`.
+- `ff2bed0` — **Read-Only Causal Bus v1** (`docs/agent-bus/CAUSAL_BUS_V1.md`, `CausalBusContract.kt`, `CausalCorrelator.kt`, `CausalBusProvider.kt`, `CausalBusClient.kt`, `CausalBusCard.kt`, `CausalCorrelatorTest.kt`, `AndroidManifest.xml`, `AppSpoofViewModel.kt`, `AppSpoofScreen.kt`). CI [`51818156082`](https://github.com/MiroslavRadzivill/PhantomID/actions/runs/51818156082) = **`completed / success`**.
+
+## Что сделано по Задаче 001
+1. `XposedConfigExporter.kt`: добавлены `exportedAtMs`, `configVersion`, канонический SHA-256 `payloadHash`; метаданные сохраняются для неизменившихся приложений.
+2. `StaleProcessDetector.kt` + `RootAppController.inspectProcessSync`: чтение `/proc/<pid>/stat` (поле 22 через `lastIndexOf(')')`), `btime`, `CLK_TCK`, проверка при открытии/возврате экрана и после действий (ноль фона).
+3. `ProcessSyncBanner.kt`: плашка устаревшего процесса с кнопкой перезапуска (`forceStopTarget()`), возраст самого старого процесса при нескольких PID, честное сообщение при отсутствии root.
+4. Отображение `IncompleteRestore` при наличии следов прерванного восстановления слота (`.restore_tmp` / `.rollback_tmp`).
+5. Тесты: `StaleProcessDetectorTest.kt` + `CausalCorrelatorTest.kt` — зелёные в CI.
+
+## Дополнительно: Read-Only Causal Bus v1
+- Единый контракт: `docs/agent-bus/CAUSAL_BUS_V1.md`.
+- Защита: `com.neuromaniac.permission.READ_CAUSAL_BUS` (`protectionLevel="signature"`, общий release-ключ `CN=Neuromaniac AI`), без `sharedUserId`, без демона и опроса.
+- Провайдер `com.neuromaniac.phantom.causal`: только `call("causal.v1.query", pkg, null)`, без сырых идентификаторов.
+- Клиент `CausalBusClient` + ранжирование `CausalCorrelator` + on-tap карточка `CausalBusCard` в `AppSpoofScreen` (также подмешивает локальный `processSyncState`).
+
+## Границы и проверка на устройстве
+- Новых каналов подмены идентификаторов нет, секретов в репо нет.
+- На телефоне: обновить все 4 приложения одним release-ключом, открыть приложение в `PhantomID` и нажать «Проверить связи (4 прил.)».
