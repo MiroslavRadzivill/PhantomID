@@ -48,8 +48,54 @@ jobs:
       - name: Run unit tests
         run: bash ./gradlew --no-daemon testDebugUnitTest
 
+      - name: Check signing secrets
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload Debug APK
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/upload-artifact@v4
         with:
           name: PhantomID-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Build Signed Release APK on tag
+        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.has_signing == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          KS_FILE="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KS_FILE"
+          export KEYSTORE_PATH="$KS_FILE"
+          bash ./gradlew --no-daemon assembleRelease
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/PhantomID-${GITHUB_REF_NAME}.apk"
+          sha256sum "out/PhantomID-${GITHUB_REF_NAME}.apk" > out/PhantomID-SHA256SUMS
+          rm -f "$KS_FILE"
+
+      - name: Upload Release APK artifact on tag
+        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.has_signing == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhantomID-release-apk
+          path: |
+            out/PhantomID-*.apk
+            out/PhantomID-SHA256SUMS
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.has_signing == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" "out/PhantomID-${GITHUB_REF_NAME}.apk" out/PhantomID-SHA256SUMS --clobber \
+            || gh release create "$GITHUB_REF_NAME" "out/PhantomID-${GITHUB_REF_NAME}.apk" out/PhantomID-SHA256SUMS --generate-notes --verify-tag
