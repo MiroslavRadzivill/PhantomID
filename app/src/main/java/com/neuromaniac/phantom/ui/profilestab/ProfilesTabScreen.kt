@@ -2,6 +2,8 @@ package com.neuromaniac.phantom.ui.profilestab
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -24,6 +26,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -34,7 +37,12 @@ fun ProfilesTabScreen(
     val application = LocalContext.current.applicationContext as PrivacyKitApplication
     val viewModel: ProfilesTabViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { ProfilesTabViewModel(application.container.profileRepository) }
+            initializer {
+                ProfilesTabViewModel(
+                    profileRepository = application.container.profileRepository,
+                    appResolver = application.container.appResolver,
+                )
+            }
         },
     )
     val groups by viewModel.groups.collectAsState()
@@ -57,17 +65,24 @@ fun ProfilesTabScreen(
             contentPadding = PaddingValues(top = innerPadding.calculateTopPadding(), bottom = 16.dp),
         ) {
             item {
+                Text(
+                    text = "Под какие устройства маскируются ваши приложения. Нажмите на профиль, чтобы увидеть детали и список.",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+            item {
                 SearchField(
                     value = query,
                     onValueChange = viewModel::onQueryChange,
-                    placeholder = "Поиск профилей...",
+                    placeholder = "Поиск по устройству или приложению...",
                 )
             }
             items(groups, key = { it.groupKey }) { group ->
-                val label = "Приложений: ${group.profileCount}"
                 BasicComponent(
                     title = group.templateName,
-                    summary = label,
+                    summary = formatGroupSummary(group),
                     startAction = { DeviceIconBadge() },
                     endActions = {
                         Icon(

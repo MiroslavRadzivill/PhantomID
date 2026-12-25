@@ -271,6 +271,34 @@ object RandomDevicePresets {
         ),
     )
 
+    private val FRIENDLY_MODELS: Map<String, String> = mapOf(
+        "SM-S938B" to "Samsung Galaxy S25 Ultra",
+        "SM-S928B" to "Samsung Galaxy S24 Ultra",
+        "25010PN30G" to "Xiaomi 15 Ultra",
+        "24129PN74G" to "Xiaomi 15",
+        "CPH2653" to "OnePlus 13",
+        "A142" to "Nothing Phone (2a)",
+        "ASUS_AI2501" to "ASUS ROG Phone 9",
+        "24117RK2CG" to "POCO F7 Pro",
+        "Pixel 9 Pro" to "Google Pixel 9 Pro",
+        "Pixel 10 Pro" to "Google Pixel 10 Pro",
+    )
+
+    fun friendlyLabel(model: String, manufacturer: String? = null): String {
+        val clean = model.trim()
+        val pretty = FRIENDLY_MODELS[clean]
+        if (pretty != null) {
+            return if (pretty.contains(clean, ignoreCase = true)) pretty else "$pretty ($clean)"
+        }
+        val mfg = manufacturer?.trim().orEmpty()
+        return when {
+            mfg.isEmpty() || mfg.equals("Custom", ignoreCase = true) -> clean.ifEmpty { "Пользовательское устройство" }
+            clean.isEmpty() -> mfg
+            clean.contains(mfg, ignoreCase = true) -> clean
+            else -> "$mfg $clean"
+        }
+    }
+
     fun pick(seed: Long): DevicePresetSpec {
         val idx = Random(seed).nextInt(presets.size)
         return presets[idx]

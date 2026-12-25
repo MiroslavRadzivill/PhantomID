@@ -121,8 +121,6 @@ fun AppSpoofScreen(
     val slots by viewModel.slots.collectAsState()
     val activeSlotId by viewModel.activeSlotId.collectAsState()
     val processSyncState by viewModel.processSyncState.collectAsState()
-    val causalBusResult by viewModel.causalBusResult.collectAsState()
-    val isCheckingCausalBus by viewModel.isCheckingCausalBus.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -703,15 +701,6 @@ fun AppSpoofScreen(
                         onRefresh = { viewModel.refreshProcessSync() },
                     )
                 }
-            }
-
-            // 1.6. Read-Only Causal Bus (on-tap cross-app clues)
-            item {
-                CausalBusCard(
-                    result = causalBusResult,
-                    isChecking = isCheckingCausalBus,
-                    onCheck = { viewModel.runCausalBus(context) },
-                )
             }
 
             // 2. Simple / Expert Segmented Toggle

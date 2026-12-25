@@ -27,3 +27,7 @@
 - `HibernationGuard.kt`: проверка при открытии `AppsScreen` (`isAutoRevokeWhitelisted` на Android 11+, `MATCH_ARCHIVED_PACKAGES`/`isArchived` на Android 15+), строгая валидация имён пакетов.
 - `HibernationBanner.kt` + `AppsViewModel.kt` + `AppsScreen.kt`: баннер показывается только при наличии проблем; действия только по тапу (системные настройки или `cmd appops set ... AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore` через `RootAppController.disableAutoReset`).
 - `HibernationGuardTest.kt`: unit-тесты классификации, форматирования и фильтрации имён пакетов.
+
+## Обновление: удаление Causal Bus + понятная вкладка «Профили»
+- Удалён `Read-Only Causal Bus v1` (`READ_CAUSAL_BUS`, провайдер, клиент, коррелятор, карточка, тесты, `CAUSAL_BUS_V1.md`).
+- `RandomDevicePresets.friendlyLabel()` + `ProfilesTabViewModel` + `ProfilesTabScreen`: понятные названия устройств (`Samsung Galaxy S25 Ultra (SM-S938B)` и др.), реальные имена привязанных приложений вместо «Приложений: N», режим (`рандом при запуске` / `фикс. профиль`), поиск по устройству и приложению, краткое пояснение сверху.
