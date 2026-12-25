@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,6 +53,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -66,6 +70,7 @@ import com.neuromaniac.phantom.data.model.ProfileConsistencyChecker
 import com.neuromaniac.phantom.data.model.RandomDevicePresets
 import com.neuromaniac.phantom.data.repository.ProfileRepository
 import com.neuromaniac.phantom.ui.components.AppIconBadge
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -115,11 +120,34 @@ fun AppSpoofScreen(
     val isBusy by viewModel.isBusy.collectAsState()
     val slots by viewModel.slots.collectAsState()
     val activeSlotId by viewModel.activeSlotId.collectAsState()
+    val processSyncState by viewModel.processSyncState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(Unit) {
-        viewModel.refreshSlots()
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshSlots()
+                viewModel.refreshProcessSync()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(
+        profile?.id,
+        profile?.archived,
+        profile?.customDeviceName,
+        profile?.customDeviceManufacturer,
+        profile?.identifierRules,
+        profile?.identifierValues,
+    ) {
+        if (profile != null) {
+            delay(180L)
+            viewModel.refreshProcessSync()
+        }
     }
 
     var expertMode by remember { mutableStateOf(false) }
@@ -659,6 +687,19 @@ fun AppSpoofScreen(
                             QuickActionChip(Icons.Filled.PlayArrow, "Открыть", !isBusy, Modifier.weight(1f)) { viewModel.launchTarget(context, ::notify) }
                         }
                     }
+                }
+            }
+
+            // 1.5. Stale Process Radar & Incomplete Restore Banner
+            if (isEnabled || processSyncState is com.neuromaniac.phantom.data.ProcessSyncState.IncompleteRestore) {
+                item {
+                    ProcessSyncBanner(
+                        state = processSyncState,
+                        isBusy = isBusy,
+                        onRestart = { viewModel.forceStopTarget(::notify) },
+                        onOpenSlots = onOpenSlots,
+                        onRefresh = { viewModel.refreshProcessSync() },
+                    )
                 }
             }
 

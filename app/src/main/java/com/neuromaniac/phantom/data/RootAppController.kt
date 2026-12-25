@@ -303,6 +303,44 @@ object RootAppController {
         res.exitCode == 0 && res.stdout.contains("INCOMPLETE")
     }
 
+    /**
+     * Checks target app running PIDs (`/proc/<pid>/stat`) and incomplete slot restore markers
+     * in a single short-lived `su` invocation (zero background polling).
+     */
+    suspend fun inspectProcessSync(
+        packageName: String,
+        exportedAtMs: Long?,
+        configVersion: Long?,
+    ): ProcessSyncState = withContext(Dispatchers.IO) {
+        if (!SlotMetaCodec.isValidPackageName(packageName)) {
+            return@withContext ProcessSyncState.Unavailable("Некорректное имя пакета")
+        }
+        val pkgDir = "$SLOTS_ROOT/$packageName"
+        val d = '$'
+        val script = buildString {
+            append("echo ${StaleProcessDetector.MARKER_OK}; ")
+            append("if [ -d \"$pkgDir/.restore_tmp\" ] || [ -d \"$pkgDir/.rollback_tmp\" ]; then echo ${StaleProcessDetector.MARKER_INCOMPLETE}; fi; ")
+            append("awk '/^btime /{print \"${StaleProcessDetector.MARKER_BTIME} \" ${d}2}' /proc/stat 2>/dev/null || true; ")
+            append("echo \"${StaleProcessDetector.MARKER_CLK} ${d}(getconf CLK_TCK 2>/dev/null || echo 100)\"; ")
+            append("pids=\"${d}(ps -A -o PID,NAME 2>/dev/null | awk -v p=\"$packageName\" '${d}2==p || index(${d}2, p \":\")==1 {print ${d}1}')\"; ")
+            append("if [ -z \"${d}pids\" ]; then pids=\"${d}(pidof \"$packageName\" 2>/dev/null || true)\"; fi; ")
+            append("for pid in ${d}pids; do ")
+            append("case \"${d}pid\" in ''|*[!0-9]*) continue;; esac; ")
+            append("if [ -r \"/proc/${d}pid/stat\" ]; then printf '${StaleProcessDetector.MARKER_STAT} '; cat \"/proc/${d}pid/stat\" 2>/dev/null || true; fi; ")
+            append("done")
+        }
+        val res = execSu(script, timeoutMs = 10_000L)
+        if (res.exitCode != 0 && !res.stdout.contains(StaleProcessDetector.MARKER_OK)) {
+            return@withContext ProcessSyncState.Unavailable("Root недоступен (${res.detail})")
+        }
+        val snapshot = StaleProcessDetector.parseShellOutput(res.stdout)
+        StaleProcessDetector.evaluate(
+            snapshot = snapshot,
+            exportedAtMs = exportedAtMs,
+            configVersion = configVersion,
+        )
+    }
+
     private suspend fun runRootCommand(
         packageName: String,
         command: String,

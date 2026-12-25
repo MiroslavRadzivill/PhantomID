@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.neuromaniac.phantom.data.AppResolver
 import com.neuromaniac.phantom.data.PhantomNotifier
+import com.neuromaniac.phantom.data.ProcessSyncState
 import com.neuromaniac.phantom.data.ProfileLauncher
 import com.neuromaniac.phantom.data.RootAppController
 import com.neuromaniac.phantom.data.SessionSlotInfo
@@ -14,6 +15,7 @@ import com.neuromaniac.phantom.data.model.IdentifierRuleType
 import com.neuromaniac.phantom.data.model.Profile
 import com.neuromaniac.phantom.data.prefs.AppPreferences
 import com.neuromaniac.phantom.data.repository.ProfileRepository
+import com.neuromaniac.phantom.xposed.XposedConfigExporter
 import com.neuromaniac.phantom.xposed.XposedServiceConnection
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,6 +49,9 @@ class AppSpoofViewModel(
     private val _slots = MutableStateFlow<List<SessionSlotInfo>>(emptyList())
     val slots: StateFlow<List<SessionSlotInfo>> = _slots
 
+    private val _processSyncState = MutableStateFlow<ProcessSyncState>(ProcessSyncState.Checking)
+    val processSyncState: StateFlow<ProcessSyncState> = _processSyncState
+
     val activeSlotId: StateFlow<String?> = appPreferences.activeSlotId(appId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -54,6 +59,18 @@ class AppSpoofViewModel(
         viewModelScope.launch {
             profileRepository.ensureAppProfile(appId)
             refreshSlots()
+            refreshProcessSync()
+        }
+    }
+
+    fun refreshProcessSync() {
+        viewModelScope.launch {
+            val meta = XposedConfigExporter.appExportMeta(serviceConnection, appId)
+            _processSyncState.value = RootAppController.inspectProcessSync(
+                packageName = appId,
+                exportedAtMs = meta?.exportedAtMs,
+                configVersion = meta?.configVersion,
+            )
         }
     }
 
@@ -143,6 +160,7 @@ class AppSpoofViewModel(
                 } else {
                     "Данные обновлены (${rootResult.message})"
                 }
+                refreshProcessSync()
                 onMessage(message)
             } finally {
                 _isBusy.value = false
@@ -268,6 +286,7 @@ class AppSpoofViewModel(
                         accentColor = 0xFF0EA5E9.toInt(),
                     )
                 }
+                refreshProcessSync()
                 onMessage(res.message)
             } catch (t: Throwable) {
                 onMessage("Ошибка: ${t.localizedMessage ?: "неизвестная ошибка"}")
@@ -300,6 +319,7 @@ class AppSpoofViewModel(
             _isBusy.value = true
             try {
                 val res = RootAppController.forceStop(appId)
+                refreshProcessSync()
                 onMessage(res.message)
             } finally {
                 _isBusy.value = false
@@ -314,6 +334,7 @@ class AppSpoofViewModel(
             try {
                 appPreferences.setActiveSlotId(appId, null)
                 val res = RootAppController.reincarnateClean(appId)
+                refreshProcessSync()
                 onMessage(res.message)
             } finally {
                 _isBusy.value = false
