@@ -183,6 +183,7 @@ class PhantomHook : XposedModule() {
         hookPackageManagerLayer(packageName, identifiers, classLoader, seed, preset)
         hookAccountIsolation(identifiers, seed, preset)
         hookHardwareSizes(identifiers, seed, preset)
+        hookVideoCodec4k(identifiers, seed, preset)
         hookSensors(identifiers, classLoader, seed, preset)
         hookTimezone(identifiers, seed, preset)
         hookStorageSandboxJava(packageName, identifiers, seed, preset)
@@ -1181,6 +1182,52 @@ class PhantomHook : XposedModule() {
                     if (orig * blockSize > fourGb / 2L) availStorage / blockSize else orig
                 }
             }.onFailure { logWarn("failed to hook StatFs", it) }
+        }
+    }
+
+    // ==================== Opt-in VideoCapabilities 4K ====================
+
+    private fun hookVideoCodec4k(identifiers: JSONObject, seed: Long, preset: DevicePresetSpec) {
+        val setting = resolveValue(identifiers, "video_codec_4k", seed, preset) ?: return
+        if (setting.equals("off", ignoreCase = true) || setting == "0") return
+
+        runCatching {
+            val vcCls = android.media.MediaCodecInfo.VideoCapabilities::class.java
+            val maxDim = 4096
+
+            vcCls.getMethod("getSupportedWidths").let { m ->
+                hookSafe("VideoCapabilities.getSupportedWidths", m) { chain ->
+                    @Suppress("UNCHECKED_CAST")
+                    val orig = chain.proceed() as? android.util.Range<Int>
+                    if (orig != null && orig.upper < maxDim) {
+                        android.util.Range.create(orig.lower, maxDim)
+                    } else {
+                        orig
+                    }
+                }
+            }
+            vcCls.getMethod("getSupportedHeights").let { m ->
+                hookSafe("VideoCapabilities.getSupportedHeights", m) { chain ->
+                    @Suppress("UNCHECKED_CAST")
+                    val orig = chain.proceed() as? android.util.Range<Int>
+                    if (orig != null && orig.upper < maxDim) {
+                        android.util.Range.create(orig.lower, maxDim)
+                    } else {
+                        orig
+                    }
+                }
+            }
+            vcCls.getMethod("isSizeSupported", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).let { m ->
+                hookSafe("VideoCapabilities.isSizeSupported", m) { chain ->
+                    val w = (chain.getArg(0) as? Int) ?: 0
+                    val h = (chain.getArg(1) as? Int) ?: 0
+                    if (w in 16..maxDim && h in 16..maxDim) {
+                        true
+                    } else {
+                        chain.proceed()
+                    }
+                }
+            }
         }
     }
 

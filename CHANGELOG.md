@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.3
+- **Opt-in 4K video codec limit toggle (`video_codec_4k`):** added a per-app switch under *Protection & Isolation* (default **OFF**). When enabled, hooks `MediaCodecInfo.VideoCapabilities` (`getSupportedWidths`, `getSupportedHeights`, `isSizeSupported`) to report up to `4096×4096` so cloud-based video editors do not hide the 4K option on `2560×1440`-capped hardware. Hardware encoding limits remain unchanged.
+
 ## v1.2.2
 - **Prominent "Randomize on every launch" switch:** added a dedicated `Switch` card directly inside the Hero Passport card on `AppSpoofScreen` (visible in both Simple and Expert modes) showing exact status (`On / Partial / Off` + cold-launch note).
 - **Coherent per-launch randomization fixes (`PhantomHook.kt`):**

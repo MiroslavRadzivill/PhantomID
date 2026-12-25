@@ -282,13 +282,14 @@ class ProfileRepository(
         val carrier = com.neuromaniac.phantom.data.model.CarrierProfiles.pick(seed xor 0x5A5A5A5AL)
         val bundle = IdentifierValueGenerator.generateCoherentBundle(seed, preset, carrier)
         val preservedModeKeys = setOf(
-            "storage_sandbox", "webview_shield", "proc_virtualize", "hide_root_apps", "hide_accounts", "sensor_noise",
+            "storage_sandbox", "webview_shield", "proc_virtualize", "hide_root_apps", "hide_accounts", "sensor_noise", "video_codec_4k",
         )
         val updatedRules = IdentifierCatalog.allItems.associate { item ->
             val prev = profile.identifierRules[item.key]
             val rule = when (prev) {
                 IdentifierRuleType.REAL -> IdentifierRuleType.REAL
                 IdentifierRuleType.RANDOM_PER_LAUNCH -> IdentifierRuleType.RANDOM_PER_LAUNCH
+                null -> item.defaultRule
                 else -> IdentifierRuleType.STATIC
             }
             item.key to rule
@@ -828,6 +829,7 @@ class ProfileRepository(
             "hide_root_apps",
             "hide_accounts",
             "sensor_noise",
+            "video_codec_4k",
         )
     }
 }

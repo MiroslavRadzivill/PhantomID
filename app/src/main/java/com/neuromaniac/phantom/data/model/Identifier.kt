@@ -30,6 +30,7 @@ object IdentifierCatalog {
                 IdentifierItem("hide_root_apps", "Скрыть Root и LSPosed", IdentifierRuleType.STATIC, "Прячет менеджеры root и модули от проверок"),
                 IdentifierItem("hide_accounts", "Скрыть Google-аккаунты", IdentifierRuleType.STATIC, "Не даёт приложению видеть почту в AccountManager"),
                 IdentifierItem("sensor_noise", "Шум датчиков", IdentifierRuleType.STATIC, "Добавляет микро-шум к акселерометру и гироскопу"),
+                IdentifierItem("video_codec_4k", "Лимит видеокодеков 4K", IdentifierRuleType.REAL, "Сообщает VideoCapabilities до 4096×4096 (для облачного 4K в редакторах; железо не меняет)"),
                 IdentifierItem("install_time_spoof", "Сдвиг даты установки", IdentifierRuleType.STATIC, "Смещает firstInstallTime назад, как давняя установка"),
                 IdentifierItem("ram_mb", "Объём ОЗУ (МБ)", IdentifierRuleType.STATIC, "Подбирается автоматически под модель устройства"),
                 IdentifierItem("storage_gb", "Объём памяти (ГБ)", IdentifierRuleType.STATIC, "Подбирается автоматически под модель устройства"),

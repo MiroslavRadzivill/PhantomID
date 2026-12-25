@@ -14,7 +14,7 @@ object IdentifierValueGenerator {
         val op = carrier ?: CarrierProfiles.pick(seed)
         return when (key) {
             "storage_sandbox" -> "markers"
-            "webview_shield", "proc_virtualize", "hide_root_apps", "hide_accounts", "sensor_noise" -> "on"
+            "webview_shield", "proc_virtualize", "hide_root_apps", "hide_accounts", "sensor_noise", "video_codec_4k" -> "on"
             "install_time_spoof" -> {
                 val now = System.currentTimeMillis()
                 val offsetMs = (random.nextInt(45) + 1) * 60_000L
