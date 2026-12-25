@@ -357,6 +357,22 @@ object RootAppController {
         }
     }
 
+    suspend fun disableAutoReset(packages: List<String>): RootActionResult = withContext(Dispatchers.IO) {
+        val valid = packages.filter { HibernationGuard.isSafePackageName(it) }.distinct()
+        if (valid.isEmpty()) {
+            return@withContext RootActionResult(false, "Нет пакетов для снятия auto-reset")
+        }
+        val script = valid.joinToString("; ") { pkg ->
+            "cmd appops set $pkg AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"
+        }
+        val res = execSu(script, timeoutMs = 20_000L)
+        if (res.exitCode == 0) {
+            RootActionResult(true, "auto-reset снят для ${valid.size} прил.")
+        } else {
+            RootActionResult(false, "Root-команда не выполнена (${res.detail})")
+        }
+    }
+
     private data class ExecRes(val exitCode: Int, val stdout: String, val detail: String)
 
     private fun execSu(command: String, timeoutMs: Long = 60_000L): ExecRes = runCatching {

@@ -22,3 +22,8 @@
 ## Границы и проверка на устройстве
 - Новых каналов подмены идентификаторов нет, секретов в репо нет.
 - На телефоне: обновить все 4 приложения одним release-ключом, открыть приложение в `PhantomID` и нажать «Проверить связи (4 прил.)».
+
+## Задача 002: Сторож auto-reset и гибернации
+- `HibernationGuard.kt`: проверка при открытии `AppsScreen` (`isAutoRevokeWhitelisted` на Android 11+, `MATCH_ARCHIVED_PACKAGES`/`isArchived` на Android 15+), строгая валидация имён пакетов.
+- `HibernationBanner.kt` + `AppsViewModel.kt` + `AppsScreen.kt`: баннер показывается только при наличии проблем; действия только по тапу (системные настройки или `cmd appops set ... AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore` через `RootAppController.disableAutoReset`).
+- `HibernationGuardTest.kt`: unit-тесты классификации, форматирования и фильтрации имён пакетов.

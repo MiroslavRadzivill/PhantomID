@@ -1,5 +1,8 @@
 package com.neuromaniac.phantom.ui.apps
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -45,7 +49,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun AppsScreen(
     onAppClick: (String) -> Unit,
 ) {
-    val application = LocalContext.current.applicationContext as PrivacyKitApplication
+    val context = LocalContext.current
+    val application = context.applicationContext as PrivacyKitApplication
     val viewModel: AppsViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
@@ -62,8 +67,14 @@ fun AppsScreen(
     val filter by viewModel.filter.collectAsState()
     val enabledCount by viewModel.enabledCount.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val hibernationSummary by viewModel.hibernationSummary.collectAsState()
+    val isHibernationBusy by viewModel.isHibernationBusy.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshHibernation(context)
+    }
 
     val connected = viewModel.isServiceConnected()
 
@@ -117,6 +128,29 @@ fun AppsScreen(
                         style = MiuixTheme.textStyles.footnote1,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     )
+                }
+                if (hibernationSummary.hasIssues) {
+                    item {
+                        HibernationBanner(
+                            summary = hibernationSummary,
+                            isBusy = isHibernationBusy,
+                            onOpenSettings = { pkg ->
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = Uri.fromParts("package", pkg, null)
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        },
+                                    )
+                                }
+                            },
+                            onDisableAutoReset = {
+                                viewModel.disableAutoReset(context) { msg ->
+                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                }
+                            },
+                        )
+                    }
                 }
                 item {
                     SearchField(

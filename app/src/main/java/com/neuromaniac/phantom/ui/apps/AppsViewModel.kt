@@ -1,8 +1,12 @@
 package com.neuromaniac.phantom.ui.apps
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.neuromaniac.phantom.data.AppResolver
+import com.neuromaniac.phantom.data.HibernationGuard
+import com.neuromaniac.phantom.data.HibernationSummary
+import com.neuromaniac.phantom.data.RootAppController
 import com.neuromaniac.phantom.data.model.AppInfo
 import com.neuromaniac.phantom.data.model.IdentifierRuleType
 import com.neuromaniac.phantom.data.model.Profile
@@ -48,6 +52,12 @@ class AppsViewModel(
 
     private val _installedApps = MutableStateFlow<List<AppInfo>>(emptyList())
     val isLoading = MutableStateFlow(true)
+
+    private val _hibernationSummary = MutableStateFlow(HibernationSummary(emptyList(), emptyList(), 0))
+    val hibernationSummary: StateFlow<HibernationSummary> = _hibernationSummary
+
+    private val _isHibernationBusy = MutableStateFlow(false)
+    val isHibernationBusy: StateFlow<Boolean> = _isHibernationBusy
 
     val enabledCount: StateFlow<Int> = profileRepository.observeAll()
         .combine(_installedApps) { profiles, _ ->
@@ -147,6 +157,36 @@ class AppsViewModel(
     }
 
     fun isServiceConnected(): Boolean = serviceConnection.service != null
+
+    fun refreshHibernation(context: Context) {
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            val profiledPkgs = runCatching {
+                profileRepository.observeAll().firstOrNull().orEmpty()
+                    .filter { !it.archived }
+                    .map { it.appId }
+                    .distinct()
+            }.getOrDefault(emptyList())
+            _hibernationSummary.value = withContext(Dispatchers.IO) {
+                HibernationGuard.inspect(appCtx, profiledPkgs)
+            }
+        }
+    }
+
+    fun disableAutoReset(context: Context, onMessage: (String) -> Unit) {
+        val targets = _hibernationSummary.value.autoResetPackages
+        if (targets.isEmpty() || _isHibernationBusy.value) return
+        viewModelScope.launch {
+            _isHibernationBusy.value = true
+            try {
+                val res = RootAppController.disableAutoReset(targets)
+                onMessage(res.message)
+                refreshHibernation(context)
+            } finally {
+                _isHibernationBusy.value = false
+            }
+        }
+    }
 
     fun toggleApp(entry: AppToggleEntry, enabled: Boolean, onScopeResult: (Boolean, String?) -> Unit) {
         viewModelScope.launch {
