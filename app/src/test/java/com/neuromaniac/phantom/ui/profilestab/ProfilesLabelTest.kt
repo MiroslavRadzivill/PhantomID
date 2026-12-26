@@ -40,7 +40,7 @@ class ProfilesLabelTest {
         val installed = ProfileRowItem(
             profileId = 1L,
             appId = "com.example.utool",
-            appInfo = AppInfo("com.example.utool", "Utool", null, false),
+            appInfo = AppInfo(id = "com.example.utool", name = "Utool"),
             appName = "Utool",
             isInstalled = true,
             deviceLabel = "Samsung Galaxy S25 Ultra",
