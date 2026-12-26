@@ -31,6 +31,7 @@ class IdentifierValueGeneratorTest {
         assertTrue(macRegex.matches(bundle["bt_mac"].orEmpty()))
         assertTrue(bundle["imei"].orEmpty().all { it.isDigit() } && bundle["imei"].orEmpty().length == 15)
         assertEquals("on", bundle["video_codec_4k"])
+        assertEquals("on", bundle["hide_vpn"])
     }
 
     @Test
@@ -47,6 +48,12 @@ class IdentifierValueGeneratorTest {
     @Test
     fun videoCodec4kDefaultsToRealInCatalog() {
         val item = IdentifierCatalog.allItems.firstOrNull { it.key == "video_codec_4k" }
+        assertEquals(IdentifierRuleType.REAL, item?.defaultRule)
+    }
+
+    @Test
+    fun hideVpnDefaultsToRealInCatalog() {
+        val item = IdentifierCatalog.allItems.firstOrNull { it.key == "hide_vpn" }
         assertEquals(IdentifierRuleType.REAL, item?.defaultRule)
     }
 }

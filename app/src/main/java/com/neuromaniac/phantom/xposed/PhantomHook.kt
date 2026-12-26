@@ -176,6 +176,7 @@ class PhantomHook : XposedModule() {
         hookUserAgent(identifiers, seed, preset)
         hookGpu(identifiers, seed, preset)
         hookWifiAndNetwork(identifiers, classLoader, seed, preset)
+        hookHideVpn(identifiers, classLoader, seed, preset)
         hookBluetooth(identifiers, seed, preset)
         hookTelephony(identifiers, seed, preset)
         hookEsim(identifiers, classLoader, seed, preset)
@@ -282,6 +283,13 @@ class PhantomHook : XposedModule() {
             hookOsVersionProperty(preset.kernelRelease)
         }
 
+        val simOpCode = resolveValue(identifiers, "sim_operator", seed, preset)
+            ?: resolveValue(identifiers, "network_operator", seed, preset)
+        val netOpCode = resolveValue(identifiers, "network_operator", seed, preset)
+            ?: simOpCode
+        val simCarrier = CarrierProfiles.byOpCode(simOpCode)
+        val netCarrier = CarrierProfiles.byOpCode(netOpCode)
+
         val propMap = buildSystemPropMap(
             model = model,
             brand = brand,
@@ -300,6 +308,13 @@ class PhantomHook : XposedModule() {
             kernelRelease = if (isProfileSpoofed || procVirtOn) preset.kernelRelease else null,
             socModel = if (isProfileSpoofed) socModel else null,
             socManufacturer = if (isProfileSpoofed) socManufacturer else null,
+            simOpCode = simOpCode,
+            simOpName = simCarrier?.name,
+            simIso = simCarrier?.countryCode?.lowercase(),
+            netOpCode = netOpCode,
+            netOpName = netCarrier?.name,
+            netIso = netCarrier?.countryCode?.lowercase(),
+            hideMiuiProps = isNonXiaomi,
         )
         if (propMap.isNotEmpty() || isNonXiaomi) {
             hookSystemProperties(propMap, isNonXiaomi, classLoader)
@@ -336,6 +351,13 @@ class PhantomHook : XposedModule() {
         kernelRelease: String? = null,
         socModel: String? = null,
         socManufacturer: String? = null,
+        simOpCode: String? = null,
+        simOpName: String? = null,
+        simIso: String? = null,
+        netOpCode: String? = null,
+        netOpName: String? = null,
+        netIso: String? = null,
+        hideMiuiProps: Boolean = false,
     ): Map<String, String> {
         val map = LinkedHashMap<String, String>()
         if (model != null) {
@@ -424,6 +446,32 @@ class PhantomHook : XposedModule() {
         }
         if (socManufacturer != null) {
             map["ro.soc.manufacturer"] = socManufacturer
+        }
+        if (simOpCode != null) {
+            map["gsm.sim.operator.numeric"] = simOpCode
+        }
+        if (simOpName != null) {
+            map["gsm.sim.operator.alpha"] = simOpName
+            map["gsm.sim.operator.orig.alpha"] = simOpName
+        }
+        if (simIso != null) {
+            map["gsm.sim.operator.iso-country"] = simIso.lowercase()
+        }
+        if (netOpCode != null) {
+            map["gsm.operator.numeric"] = netOpCode
+        }
+        if (netOpName != null) {
+            map["gsm.operator.alpha"] = netOpName
+        }
+        if (netIso != null) {
+            map["gsm.operator.iso-country"] = netIso.lowercase()
+        }
+        val regionIsoUpper = (simIso ?: netIso)?.uppercase()
+        if (regionIsoUpper != null) {
+            map["ro.boot.wificountrycode"] = regionIsoUpper
+            if (!hideMiuiProps) {
+                map["ro.miui.region"] = regionIsoUpper
+            }
         }
         return map
     }
@@ -870,6 +918,89 @@ class PhantomHook : XposedModule() {
         }
     }
 
+    // ==================== Opt-in Hide VPN ====================
+
+    @Suppress("DEPRECATION")
+    private fun hookHideVpn(identifiers: JSONObject, classLoader: ClassLoader, seed: Long, preset: DevicePresetSpec) {
+        val setting = resolveValue(identifiers, "hide_vpn", seed, preset) ?: return
+        if (setting.equals("off", ignoreCase = true) || setting == "0") return
+
+        runCatching {
+            val nc = Class.forName("android.net.NetworkCapabilities", false, classLoader)
+            nc.getMethod("hasTransport", Int::class.java).let { m ->
+                hookSafe("NetworkCapabilities.hasTransport", m) { chain ->
+                    if (chain.getArg(0) == android.net.NetworkCapabilities.TRANSPORT_VPN) false else chain.proceed()
+                }
+            }
+            nc.getMethod("hasCapability", Int::class.java).let { m ->
+                hookSafe("NetworkCapabilities.hasCapability", m) { chain ->
+                    if (chain.getArg(0) == android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN) true else chain.proceed()
+                }
+            }
+        }.onFailure { logWarn("failed to hook NetworkCapabilities for hide_vpn", it) }
+
+        runCatching {
+            val ni = Class.forName("android.net.NetworkInfo", false, classLoader)
+            ni.getMethod("getType").let { m ->
+                hookSafe("NetworkInfo.getType", m) { chain ->
+                    val orig = chain.proceed() as? Int
+                    if (orig == android.net.ConnectivityManager.TYPE_VPN) android.net.ConnectivityManager.TYPE_WIFI else orig
+                }
+            }
+            ni.getMethod("getTypeName").let { m ->
+                hookSafe("NetworkInfo.getTypeName", m) { chain ->
+                    val orig = chain.proceed() as? String
+                    if (orig.equals("VPN", ignoreCase = true)) "WIFI" else orig
+                }
+            }
+        }.onFailure { logWarn("failed to hook NetworkInfo for hide_vpn", it) }
+
+        runCatching {
+            val cm = Class.forName("android.net.ConnectivityManager", false, classLoader)
+            cm.getMethod("getNetworkInfo", Int::class.java).let { m ->
+                hookSafe("ConnectivityManager.getNetworkInfo", m) { chain ->
+                    if (chain.getArg(0) == android.net.ConnectivityManager.TYPE_VPN) null else chain.proceed()
+                }
+            }
+        }.onFailure { logWarn("failed to hook ConnectivityManager.getNetworkInfo for hide_vpn", it) }
+
+        runCatching {
+            val netIf = NetworkInterface::class.java
+            netIf.getMethod("getNetworkInterfaces").let { m ->
+                hookSafe("NetworkInterface.getNetworkInterfaces", m) { chain ->
+                    @Suppress("UNCHECKED_CAST")
+                    val orig = chain.proceed() as? java.util.Enumeration<NetworkInterface> ?: return@hookSafe null
+                    val filtered = ArrayList<NetworkInterface>()
+                    while (orig.hasMoreElements()) {
+                        val iface = orig.nextElement()
+                        if (!isVpnInterfaceName(iface.name)) {
+                            filtered.add(iface)
+                        }
+                    }
+                    Collections.enumeration(filtered)
+                }
+            }
+            netIf.getMethod("getByName", String::class.java).let { m ->
+                hookSafe("NetworkInterface.getByName", m) { chain ->
+                    val name = chain.getArg(0) as? String
+                    if (name != null && isVpnInterfaceName(name)) null else chain.proceed()
+                }
+            }
+        }.onFailure { logWarn("failed to hook NetworkInterface for hide_vpn", it) }
+    }
+
+    private fun isVpnInterfaceName(name: String?): Boolean {
+        if (name.isNullOrEmpty()) return false
+        val lower = name.lowercase()
+        return lower.startsWith("tun") ||
+            lower.startsWith("utun") ||
+            lower.startsWith("ppp") ||
+            lower.startsWith("pptp") ||
+            lower.startsWith("tap") ||
+            lower.startsWith("wg") ||
+            lower.startsWith("ipsec")
+    }
+
     // ==================== Bluetooth ====================
 
     private fun hookBluetooth(identifiers: JSONObject, seed: Long, preset: DevicePresetSpec) {
@@ -965,6 +1096,35 @@ class PhantomHook : XposedModule() {
                 mncStr.toIntOrNull()?.let { mncInt ->
                     runCatching { hookSafe("SubscriptionInfo.getMnc", sub.getMethod("getMnc"), XposedInterface.Hooker { mncInt }) }
                 }
+            }
+        }
+
+        if (simOpCode != null || netOpCode != null) {
+            runCatching {
+                hookSafe("TM.getAllCellInfo", tm.getMethod("getAllCellInfo"), XposedInterface.Hooker { ArrayList<Any>() })
+            }
+            @Suppress("DEPRECATION")
+            runCatching {
+                hookSafe("TM.getCellLocation", tm.getMethod("getCellLocation"), XposedInterface.Hooker { null })
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching {
+                    val cbCls = Class.forName("android.telephony.TelephonyManager\$CellInfoCallback")
+                    val onCellInfo = cbCls.getMethod("onCellInfo", List::class.java)
+                    val reqMethod = tm.getMethod("requestCellInfoUpdate", Executor::class.java, cbCls)
+                    hookSafe("TM.requestCellInfoUpdate", reqMethod) { chain ->
+                        val executor = chain.getArg(0) as? Executor
+                        val callback = chain.getArg(1)
+                        if (executor != null && callback != null) {
+                            executor.execute {
+                                runCatching { onCellInfo.invoke(callback, ArrayList<Any>()) }
+                            }
+                            null
+                        } else {
+                            chain.proceed()
+                        }
+                    }
+                }.onFailure { logWarn("failed to hook TM.requestCellInfoUpdate", it) }
             }
         }
     }
