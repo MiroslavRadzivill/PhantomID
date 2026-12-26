@@ -6,11 +6,14 @@ import androidx.lifecycle.viewModelScope
 import com.neuromaniac.phantom.data.AppResolver
 import com.neuromaniac.phantom.data.HibernationGuard
 import com.neuromaniac.phantom.data.HibernationSummary
+import com.neuromaniac.phantom.data.ProfileLauncher
 import com.neuromaniac.phantom.data.RootAppController
 import com.neuromaniac.phantom.data.model.AppInfo
 import com.neuromaniac.phantom.data.model.IdentifierRuleType
 import com.neuromaniac.phantom.data.model.Profile
+import com.neuromaniac.phantom.data.model.RandomDevicePresets
 import com.neuromaniac.phantom.data.repository.ProfileRepository
+import com.neuromaniac.phantom.ui.profilestab.stripModelCodeSuffix
 import com.neuromaniac.phantom.xposed.XposedServiceConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,7 +29,7 @@ import java.util.Locale
 
 enum class AppFilterMode(val label: String) {
     USER("Пользовательские"),
-    SPOOFED("Подменяются"),
+    SPOOFED("Активные"),
     SYSTEM("Системные"),
 }
 
@@ -43,6 +46,7 @@ class AppsViewModel(
     private val appResolver: AppResolver,
     private val profileRepository: ProfileRepository,
     private val serviceConnection: XposedServiceConnection,
+    private val profileLauncher: ProfileLauncher,
 ) : ViewModel() {
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query
@@ -85,7 +89,8 @@ class AppsViewModel(
                 active?.let { p ->
                     val mfg = p.identifierValues["build_manufacturer"] ?: p.customDeviceManufacturer
                     val mdl = p.identifierValues["build_model"] ?: p.customDeviceName
-                    listOfNotNull(mfg, mdl).filter { it.isNotBlank() }.distinct().joinToString(" ").takeIf { it.isNotBlank() }
+                    if (mdl.isNullOrBlank() && mfg.isNullOrBlank()) null
+                    else stripModelCodeSuffix(RandomDevicePresets.friendlyLabel(mdl.orEmpty(), mfg))
                 }
             }
             AppToggleEntry(
@@ -185,6 +190,28 @@ class AppsViewModel(
             } finally {
                 _isHibernationBusy.value = false
             }
+        }
+    }
+
+    fun regenerateAppDevice(entry: AppToggleEntry, onMessage: (String) -> Unit) {
+        val profile = entry.activeProfile ?: return
+        viewModelScope.launch {
+            profileRepository.regenerateAllStaticValues(profile)
+            onMessage("${entry.app.name}: устройство обновлено (перезапустите приложение)")
+        }
+    }
+
+    fun restartApp(entry: AppToggleEntry, onMessage: (String) -> Unit) {
+        viewModelScope.launch {
+            val res = RootAppController.forceStop(entry.app.packageName)
+            onMessage(if (res.success) "${entry.app.name}: остановлено для перезапуска" else res.message)
+        }
+    }
+
+    fun launchApp(entry: AppToggleEntry, context: Context, onMessage: (String) -> Unit) {
+        val profile = entry.activeProfile ?: return
+        viewModelScope.launch {
+            profileLauncher.launch(profile, context)?.let(onMessage)
         }
     }
 

@@ -9,12 +9,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -23,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +44,7 @@ import com.neuromaniac.phantom.ui.components.SearchField
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.SnackbarHost
@@ -58,6 +67,7 @@ fun AppsScreen(
                     application.container.appResolver,
                     application.container.profileRepository,
                     application.container.xposedServiceConnection,
+                    application.container.profileLauncher,
                 )
             }
         },
@@ -183,8 +193,13 @@ fun AppsScreen(
                                     modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
+                                    val pillLabel = if (mode == AppFilterMode.SPOOFED) {
+                                        "${mode.label} ($enabledCount)"
+                                    } else {
+                                        mode.label
+                                    }
                                     Text(
-                                        text = mode.label,
+                                        text = pillLabel,
                                         style = MiuixTheme.textStyles.footnote2,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                         color = if (selected) {
@@ -202,23 +217,65 @@ fun AppsScreen(
                 }
                 items(apps, key = { it.app.packageName }) { entry ->
                     val summaryText = if (entry.isEnabled) {
-                        val modelPart = entry.spoofModelLabel ?: if (entry.isRandomPerLaunch) "Рандом при запуске" else "Подмена активна"
-                        "Подмена: $modelPart • ${entry.app.packageName}"
+                        val modePart = if (entry.isRandomPerLaunch) "рандом" else "фикс."
+                        val modelPart = entry.spoofModelLabel
+                        if (modelPart != null) "$modelPart • $modePart" else "Подмена • $modePart"
                     } else {
                         entry.app.packageName
                     }
-                    BasicComponent(
-                        title = entry.app.name,
-                        summary = summaryText,
-                        startAction = { AppIconBadge(entry.app) },
-                        endActions = {
-                            Switch(
-                                checked = entry.isEnabled,
-                                onCheckedChange = { checked -> handleToggle(entry, checked) },
-                            )
-                        },
-                        onClick = { onAppClick(entry.app.packageName) },
-                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        BasicComponent(
+                            title = entry.app.name,
+                            summary = summaryText,
+                            startAction = { AppIconBadge(entry.app) },
+                            endActions = {
+                                Switch(
+                                    checked = entry.isEnabled,
+                                    onCheckedChange = { checked -> handleToggle(entry, checked) },
+                                )
+                            },
+                            onClick = { onAppClick(entry.app.packageName) },
+                        )
+                        if (filter == AppFilterMode.SPOOFED && entry.isEnabled) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 68.dp, end = 16.dp, bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CompactActionChip(
+                                    icon = Icons.Filled.Refresh,
+                                    label = "Сменить ID",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        viewModel.regenerateAppDevice(entry) { msg ->
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        }
+                                    },
+                                )
+                                CompactActionChip(
+                                    icon = Icons.Filled.RestartAlt,
+                                    label = "Перезапуск",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        viewModel.restartApp(entry) { msg ->
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        }
+                                    },
+                                )
+                                CompactActionChip(
+                                    icon = Icons.Filled.PlayArrow,
+                                    label = "Открыть",
+                                    modifier = Modifier.weight(0.9f),
+                                    onClick = {
+                                        viewModel.launchApp(entry, context) { msg ->
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
                 if (apps.isEmpty()) {
                     item {
@@ -234,6 +291,41 @@ fun AppsScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CompactActionChip(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        color = MiuixTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MiuixTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

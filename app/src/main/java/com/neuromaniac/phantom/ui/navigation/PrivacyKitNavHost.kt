@@ -126,7 +126,7 @@ fun PrivacyKitNavHost(navController: NavHostController = rememberNavController()
             }
             composable(Routes.PROFILES) {
                 ProfilesTabScreen(
-                    onGroupClick = { profileId -> navController.navigate(Routes.profileDetails(profileId)) },
+                    onAppClick = { appId -> navController.navigate(Routes.appSpoof(appId)) },
                     onCreateProfile = { navController.navigate(Routes.ADD_APP) },
                 )
             }

@@ -31,7 +31,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun ProfilesTabScreen(
-    onGroupClick: (Long) -> Unit,
+    onAppClick: (String) -> Unit,
     onCreateProfile: () -> Unit,
 ) {
     val application = LocalContext.current.applicationContext as PrivacyKitApplication
@@ -91,7 +91,7 @@ fun ProfilesTabScreen(
                             tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                         )
                     },
-                    onClick = { onGroupClick(item.profileId) },
+                    onClick = { onAppClick(item.appId) },
                 )
             }
         }
