@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.4
+- **Stale Process Detector (`ProcessSyncBanner`):** flags running spoofed apps whose process started before the latest exported config (`exportedAtMs`, `configVersion`, `payloadHash`) with a 1-tap restart action.
+- **Auto-reset & Hibernation Guard (`HibernationBanner`):** checks `isAutoRevokeWhitelisted` (Android 11+) and archived state (Android 15+) on screen open, with tap-only jump to settings.
+- **Unified editor & redesigned `Profiles` tab:** one row per spoofed app with real icons, friendly device names (`Samsung Galaxy S25 Ultra • фикс.` / `рандом`), search by app/package/model, direct navigation into `AppSpoofScreen`, and compact **`Сменить ID` / `Перезапуск` / `Открыть`** actions under rows in the `Активные (N)` filter.
+- **Hardening:** parallel stream drain & timeout in `execSu`, atomic JSON import, and incomplete-restore detection.
+
 ## v1.2.3
 - **Opt-in 4K video codec limit toggle (`video_codec_4k`):** added a per-app switch under *Protection & Isolation* (default **OFF**). When enabled, hooks `MediaCodecInfo.VideoCapabilities` (`getSupportedWidths`, `getSupportedHeights`, `isSizeSupported`) to report up to `4096×4096` so cloud-based video editors do not hide the 4K option on `2560×1440`-capped hardware. Hardware encoding limits remain unchanged.
 
