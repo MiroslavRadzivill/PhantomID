@@ -176,7 +176,10 @@ class PhantomHook : XposedModule() {
         hookUserAgent(identifiers, seed, preset)
         hookGpu(identifiers, seed, preset)
         hookWifiAndNetwork(identifiers, classLoader, seed, preset)
+        hookHideWifiScans(identifiers, classLoader, seed, preset)
         hookHideVpn(identifiers, classLoader, seed, preset)
+        hookLocaleCountry(identifiers, seed, preset)
+        hookCarrierGps(identifiers, classLoader, seed, preset)
         hookBluetooth(identifiers, seed, preset)
         hookTelephony(identifiers, seed, preset)
         hookEsim(identifiers, classLoader, seed, preset)
@@ -999,6 +1002,129 @@ class PhantomHook : XposedModule() {
             lower.startsWith("tap") ||
             lower.startsWith("wg") ||
             lower.startsWith("ipsec")
+    }
+
+    // ==================== Opt-in Hide Wi-Fi Scans ====================
+
+    private fun hookHideWifiScans(identifiers: JSONObject, classLoader: ClassLoader, seed: Long, preset: DevicePresetSpec) {
+        val setting = resolveValue(identifiers, "hide_wifi_scans", seed, preset) ?: return
+        if (setting.equals("off", ignoreCase = true) || setting == "0") return
+
+        runCatching {
+            val wm = Class.forName("android.net.wifi.WifiManager", false, classLoader)
+            hookSafe("WifiManager.getScanResults", wm.getMethod("getScanResults"), XposedInterface.Hooker { ArrayList<Any>() })
+        }.onFailure { logWarn("failed to hook WifiManager.getScanResults", it) }
+    }
+
+    // ==================== Opt-in Locale Country (language kept) ====================
+
+    private fun resolveSpoofedCarrierIso(identifiers: JSONObject, seed: Long, preset: DevicePresetSpec): String? {
+        val opCode = resolveValue(identifiers, "sim_operator", seed, preset)
+            ?: resolveValue(identifiers, "network_operator", seed, preset)
+            ?: return null
+        return CarrierProfiles.byOpCode(opCode)?.countryCode?.uppercase()
+    }
+
+    private fun replaceLocaleCountry(orig: java.util.Locale, countryIso: String): java.util.Locale {
+        if (orig.country.equals(countryIso, ignoreCase = true)) return orig
+        return runCatching {
+            java.util.Locale.Builder()
+                .setLocale(orig)
+                .setRegion(countryIso)
+                .build()
+        }.getOrElse {
+            @Suppress("DEPRECATION")
+            java.util.Locale(orig.language, countryIso)
+        }
+    }
+
+    private fun hookLocaleCountry(identifiers: JSONObject, seed: Long, preset: DevicePresetSpec) {
+        val setting = resolveValue(identifiers, "spoof_locale_country", seed, preset) ?: return
+        if (setting.equals("off", ignoreCase = true) || setting == "0") return
+        val countryIso = resolveSpoofedCarrierIso(identifiers, seed, preset) ?: return
+        val inHook = ThreadLocal.withInitial { false }
+
+        runCatching {
+            val locCls = java.util.Locale::class.java
+            hookSafe("Locale.getDefault0", locCls.getMethod("getDefault")) { chain ->
+                if (inHook.get() == true) return@hookSafe chain.proceed()
+                inHook.set(true)
+                try {
+                    val orig = chain.proceed() as? java.util.Locale ?: return@hookSafe null
+                    replaceLocaleCountry(orig, countryIso)
+                } finally {
+                    inHook.set(false)
+                }
+            }
+            hookSafe("Locale.getDefault1", locCls.getMethod("getDefault", java.util.Locale.Category::class.java)) { chain ->
+                if (inHook.get() == true) return@hookSafe chain.proceed()
+                inHook.set(true)
+                try {
+                    val orig = chain.proceed() as? java.util.Locale ?: return@hookSafe null
+                    replaceLocaleCountry(orig, countryIso)
+                } finally {
+                    inHook.set(false)
+                }
+            }
+        }.onFailure { logWarn("failed to hook Locale.getDefault for spoof_locale_country", it) }
+
+        runCatching {
+            val cfgCls = android.content.res.Configuration::class.java
+            hookSafe("Configuration.getLocales", cfgCls.getMethod("getLocales")) { chain ->
+                val origList = chain.proceed() as? android.os.LocaleList ?: return@hookSafe null
+                val size = origList.size()
+                if (size == 0) return@hookSafe origList
+                var changed = false
+                val updated = Array(size) { i ->
+                    val loc = origList.get(i)
+                    val rep = replaceLocaleCountry(loc, countryIso)
+                    if (rep !== loc) changed = true
+                    rep
+                }
+                if (changed) android.os.LocaleList(*updated) else origList
+            }
+        }.onFailure { logWarn("failed to hook Configuration.getLocales for spoof_locale_country", it) }
+    }
+
+    // ==================== Opt-in Carrier GPS ====================
+
+    private fun carrierCityCoords(countryIso: String): Pair<Double, Double>? = when (countryIso.uppercase()) {
+        "RU" -> 55.7558 to 37.6173
+        "BY" -> 53.9006 to 27.5590
+        "KZ" -> 43.2389 to 76.8897
+        "DE" -> 50.1109 to 8.6821
+        "GB" -> 51.5074 to -0.1278
+        "US" -> 40.7128 to -74.0060
+        else -> null
+    }
+
+    private fun hookCarrierGps(identifiers: JSONObject, classLoader: ClassLoader, seed: Long, preset: DevicePresetSpec) {
+        val setting = resolveValue(identifiers, "spoof_gps_carrier", seed, preset) ?: return
+        if (setting.equals("off", ignoreCase = true) || setting == "0") return
+        val countryIso = resolveSpoofedCarrierIso(identifiers, seed, preset) ?: return
+        val (baseLat, baseLon) = carrierCityCoords(countryIso) ?: return
+
+        val latJitter = ((((seed xor 0x3C6EF372FE94F82AL) and 0xFFFFL) / 65535.0) - 0.5) * 0.03
+        val lonJitter = ((((seed.rotateLeft(17) xor 0x9E3779B97F4A7C15UL.toLong()) and 0xFFFFL) / 65535.0) - 0.5) * 0.03
+        val spoofLat = baseLat + latJitter
+        val spoofLon = baseLon + lonJitter
+
+        runCatching {
+            val locCls = Class.forName("android.location.Location", false, classLoader)
+            hookSafe("Location.getLatitude", locCls.getMethod("getLatitude"), XposedInterface.Hooker { spoofLat })
+            hookSafe("Location.getLongitude", locCls.getMethod("getLongitude"), XposedInterface.Hooker { spoofLon })
+        }.onFailure { logWarn("failed to hook Location lat/lon for spoof_gps_carrier", it) }
+
+        runCatching {
+            val lmCls = Class.forName("android.location.LocationManager", false, classLoader)
+            hookSafe("LocationManager.getLastKnownLocation", lmCls.getMethod("getLastKnownLocation", String::class.java)) { chain ->
+                val orig = chain.proceed() as? android.location.Location ?: return@hookSafe null
+                android.location.Location(orig).apply {
+                    latitude = spoofLat
+                    longitude = spoofLon
+                }
+            }
+        }.onFailure { logWarn("failed to hook LocationManager.getLastKnownLocation for spoof_gps_carrier", it) }
     }
 
     // ==================== Bluetooth ====================

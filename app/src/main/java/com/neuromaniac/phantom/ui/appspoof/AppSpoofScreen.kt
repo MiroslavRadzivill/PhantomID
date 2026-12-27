@@ -762,6 +762,7 @@ fun AppSpoofScreen(
                     val protectionKeys = listOf(
                         "storage_sandbox", "webview_shield", "proc_virtualize",
                         "hide_root_apps", "hide_accounts", "sensor_noise", "video_codec_4k", "hide_vpn",
+                        "hide_wifi_scans", "spoof_locale_country", "spoof_gps_carrier",
                     )
                     Surface(
                         color = MiuixTheme.colorScheme.surfaceContainer,

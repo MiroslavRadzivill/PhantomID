@@ -32,6 +32,9 @@ class IdentifierValueGeneratorTest {
         assertTrue(bundle["imei"].orEmpty().all { it.isDigit() } && bundle["imei"].orEmpty().length == 15)
         assertEquals("on", bundle["video_codec_4k"])
         assertEquals("on", bundle["hide_vpn"])
+        assertEquals("on", bundle["hide_wifi_scans"])
+        assertEquals("on", bundle["spoof_locale_country"])
+        assertEquals("on", bundle["spoof_gps_carrier"])
     }
 
     @Test
@@ -55,5 +58,13 @@ class IdentifierValueGeneratorTest {
     fun hideVpnDefaultsToRealInCatalog() {
         val item = IdentifierCatalog.allItems.firstOrNull { it.key == "hide_vpn" }
         assertEquals(IdentifierRuleType.REAL, item?.defaultRule)
+    }
+
+    @Test
+    fun newPrivacyTogglesDefaultToRealInCatalog() {
+        for (key in listOf("hide_wifi_scans", "spoof_locale_country", "spoof_gps_carrier")) {
+            val item = IdentifierCatalog.allItems.firstOrNull { it.key == key }
+            assertEquals(key, IdentifierRuleType.REAL, item?.defaultRule)
+        }
     }
 }

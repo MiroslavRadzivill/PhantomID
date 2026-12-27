@@ -283,6 +283,7 @@ class ProfileRepository(
         val bundle = IdentifierValueGenerator.generateCoherentBundle(seed, preset, carrier)
         val preservedModeKeys = setOf(
             "storage_sandbox", "webview_shield", "proc_virtualize", "hide_root_apps", "hide_accounts", "sensor_noise", "video_codec_4k", "hide_vpn",
+            "hide_wifi_scans", "spoof_locale_country", "spoof_gps_carrier",
         )
         val updatedRules = IdentifierCatalog.allItems.associate { item ->
             val prev = profile.identifierRules[item.key]
@@ -834,6 +835,9 @@ class ProfileRepository(
             "sensor_noise",
             "video_codec_4k",
             "hide_vpn",
+            "hide_wifi_scans",
+            "spoof_locale_country",
+            "spoof_gps_carrier",
         )
     }
 }
