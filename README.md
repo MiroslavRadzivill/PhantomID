@@ -86,3 +86,9 @@ clang --target=aarch64-linux-android31 -shared -fPIC -O2 -Wall \
 
 ### Автор и лицензия
 Made by **Neuromaniac** · Лицензия [GPL-3.0](LICENSE)
+
+---
+
+<div align="center">
+<sub>If PhantomID is useful to you, consider supporting it with a star ⭐ · Если проект полезен — поддержите его звездой ⭐</sub>
+</div>
