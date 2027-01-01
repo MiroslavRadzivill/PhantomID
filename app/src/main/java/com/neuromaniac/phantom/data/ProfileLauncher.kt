@@ -13,11 +13,16 @@ class ProfileLauncher(
     private val profileRepository: ProfileRepository,
     private val appPreferences: AppPreferences? = null,
 ) {
-    suspend fun launch(profile: Profile, context: Context): String? {
+    suspend fun checkPreLaunchGuard(profile: Profile, context: Context): String? {
         val guardOn = appPreferences?.preLaunchGuardEnabled?.first() ?: false
         if (guardOn && requiresVpn(profile) && !isVpnActive(context)) {
             return "Pre-Launch Guard: VPN не активен — запуск «${profile.name}» остановлен"
         }
+        return null
+    }
+
+    suspend fun launch(profile: Profile, context: Context): String? {
+        checkPreLaunchGuard(profile, context)?.let { return it }
         profileRepository.setActiveProfile(profile)
         val intent = context.packageManager.getLaunchIntentForPackage(profile.appId)
             ?: return "Couldn't resolve a launch intent for ${profile.appId}"

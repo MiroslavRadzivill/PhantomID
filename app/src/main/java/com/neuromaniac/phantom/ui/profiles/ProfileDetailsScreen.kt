@@ -100,28 +100,17 @@ fun ProfileDetailsScreen(
     }
 
     fun pinShortcut(p: Profile) {
-        val baseBmp = app.icon?.toBitmap()
-        val icon = if (baseBmp != null) {
-            val badged = baseBmp.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
-            val canvas = android.graphics.Canvas(badged)
-            val dotColor = when (p.tagColor) {
-                com.neuromaniac.phantom.data.model.ProfileTagColor.RED -> 0xFFEF4444.toInt()
-                com.neuromaniac.phantom.data.model.ProfileTagColor.BLUE -> 0xFF3B82F6.toInt()
-                com.neuromaniac.phantom.data.model.ProfileTagColor.GREEN -> 0xFF10B981.toInt()
-                null -> 0xFF6C5CE7.toInt()
-            }
-            val r = (minOf(badged.width, badged.height) * 0.16f).coerceAtLeast(8f)
-            val cx = badged.width - r - (r * 0.35f)
-            val cy = badged.height - r - (r * 0.35f)
-            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-            paint.color = 0xFFFFFFFF.toInt()
-            canvas.drawCircle(cx, cy, r * 1.25f, paint)
-            paint.color = dotColor
-            canvas.drawCircle(cx, cy, r, paint)
-            IconCompat.createWithBitmap(badged)
-        } else {
-            IconCompat.createWithResource(context, com.neuromaniac.phantom.R.mipmap.ic_launcher)
+        val dotColor = when (p.tagColor) {
+            com.neuromaniac.phantom.data.model.ProfileTagColor.RED -> 0xFFEF4444.toInt()
+            com.neuromaniac.phantom.data.model.ProfileTagColor.BLUE -> 0xFF3B82F6.toInt()
+            com.neuromaniac.phantom.data.model.ProfileTagColor.GREEN -> 0xFF10B981.toInt()
+            null -> 0xFF6C5CE7.toInt()
         }
+        val icon = com.neuromaniac.phantom.ui.shortcut.ShortcutBadgeHelper.buildBadgedIcon(
+            context = context,
+            appIcon = app.icon,
+            badgeColor = dotColor,
+        )
         val shortcut = ShortcutInfoCompat.Builder(context, "profile_${p.id}")
             .setShortLabel(p.name)
             .setLongLabel("${app.name} (${p.name})")

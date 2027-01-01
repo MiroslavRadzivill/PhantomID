@@ -23,13 +23,13 @@
 
 | Asset | Notes |
 | --- | --- |
-| [`PhantomID.apk`](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) | Signed release APK (`v1.3.0`, CI verified) |
+| [`PhantomID.apk`](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) | Signed release APK (`v1.4.0`, CI verified) |
 
 > **Signing certificate SHA-256:** `B9:8B:CA:C7:0D:05:E9:82:2A:70:6C:52:35:C6:1B:3E:19:CF:38:98:CA:65:04:CD:55:6D:4B:F3:08:5E:A1:03` (`CN=Neuromaniac AI`)
 
-1. Download **`PhantomID.apk`** (`v1.3.0`) from [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) and install it.
+1. Download **`PhantomID.apk`** (`v1.4.0`) from [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) and install it.
 2. Enable **PhantomID** in **LSPosed** and select only the target apps you want to profile.
-3. Configure a preset or custom profile, pin a **color-badged shortcut** to your home screen, and force-stop the target app.
+3. Configure a preset or custom profile, pin a **color-badged shortcut** (profile or session slot) to your home screen, and force-stop the target app.
 
 ## ✨ Capabilities
 
@@ -39,7 +39,7 @@
 | **Native (`libphantom_native.so`)** | 100% open-source C ELF PLT/GOT hooks for `__system_property_*`, `open`/`openat`/`fopen` virtualization (`/proc/cpuinfo`, `/proc/meminfo`, `/proc/version`, `/sys/devices/soc0/serial_number`), `uname()`, `ioctl(SIOCGIFHWADDR)`, `popen("getprop ...")`, and `AMediaDrm_getProperty*` |
 | **DRM** | `MediaDrm` `deviceUniqueId` and `version` overrides without altering `securityLevel` |
 | **Telephony, VPN & eSIM** | `TelephonyManager`, `ServiceState`, `SubscriptionInfo`, `WifiInfo`, MACs, `hide_vpn` (`TRANSPORT_VPN` / `NET_CAPABILITY_NOT_VPN` / `tun`/`ppp`), `spoof_locale_country`, `hide_wifi_scans`, `spoof_gps_carrier`, `FEATURE_TELEPHONY_EUICC`, `EuiccManager` |
-| **Profiles & Shortcuts** | Multi-slot session profiles (SHA-256 verified + rollback), JSON import/export, **color-badged pinned home-screen shortcuts** (`ShortcutLaunchActivity`), **Profile Consistency Audit (`0–100`)** with 1-tap `fixConsistency`, and **opt-in Pre-Launch Guard (VPN check, OFF by default)** |
+| **Instant Slots & Shortcuts** | Zero-repack, zero-extra-RAM **same-FS O(1) `mv` session slots** in `user 0` (auto-saves active slot on switch, legacy `data.tar` fallback), on-demand SHA-256 `tar` backups, **color-badged home-screen slot shortcuts** (`ShortcutLaunchActivity`), opt-in `standby-bucket=restricted`, **Profile Audit (`0–100`)**, and **opt-in Pre-Launch Guard (OFF by default)** |
 | **Isolation & Diagnostics** | Per-app storage sandbox, WebView Shield, sensors, timezone, and live **Channel Diagnostics** with one-tap report copy |
 
 ## 🛠️ Build from Source
@@ -60,7 +60,14 @@ clang --target=aarch64-linux-android31 -shared -fPIC -O2 -Wall \
 
 ## 🇷🇺 Русский
 
-**PhantomID** — **100% открытый GPL-3.0** модуль **LSPosed (`libxposed` API 102)** без закрытых бинарных ядер: нативный C-движок перехвата ELF PLT/GOT (`libphantom_native.so`, выравнивание 16 KB), песочница хранилища, изоляция WebView и мультислотовые профили устройств с **цветными ярлыками на рабочем столе**.
+**PhantomID** — **100% открытый GPL-3.0** модуль **LSPosed (`libxposed` API 102)** без закрытых бинарных ядер: нативный C-движок перехвата ELF PLT/GOT (`libphantom_native.so`, выравнивание 16 KB), песочница хранилища, изоляция WebView и мгновенные мультислоты аккаунтов с **цветными ярлыками на рабочем столе** (без перепаковки APK и без лишних профилей/RAM).
+
+### Что нового в `v1.4.0`
+- **Мгновенный O(1) `mv`-свап слотов (`FAST`)** — слоты живут в `/data/user/0/.phantom_slots` (тот же раздел `/data` и тот же ключ шифрования CE user 0, скрыты от целевых приложений и переживают `pm clear`). Переключение и «Новый образ» больше не гоняют медленный `tar` и **автоматически сохраняют свежую сессию уходящего слота**.
+- **Ярлыки слотов на рабочий стол** — кнопка **«Ярлык»** в карточке каждого слота создаёт иконку с цветным бейджем и буквой. Тап: проверка `Pre-Launch Guard` (если включён) → атомарный свап → применение личности → запуск оригинального APK (**0 МБ лишней RAM**, целая подпись, автообновления Play).
+- **Бэкап слота (`TAR + SHA-256`) по кнопке** — старые архивные слоты поддерживаются полностью; режим карточки честно подписан (`FAST` / `TAR` / `FAST+TAR`).
+- **Опциональное ограничение фона (`standby-bucket=restricted`)** — выключено по умолчанию в экране слотов; экономит RAM/батарею для тяжёлых приложений.
+- **Фикс безопасности переключения:** сначала выполняется свап данных, и только при успехе меняется профиль/активный слот.
 
 ### Что нового в `v1.3.0`
 - **Pre-Launch Guard (VPN)** — **выключен по умолчанию** (`Настройки → Pre-Launch Guard`). При включении останавливает запуск профиля с `hide_vpn` / гео / локалью, если VPN не активен, чтобы не раскрыть реальный IP.
@@ -69,9 +76,9 @@ clang --target=aarch64-linux-android31 -shared -fPIC -O2 -Wall \
 - Обновлённый **README** с бейджем **Obtainium** и акцентом на полностью открытый исходный код (без проприетарного runtime-ядра).
 
 ### Установка
-1. Скачай **`PhantomID.apk`** (`v1.3.0`) из [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) и установи.
+1. Скачай **`PhantomID.apk`** (`v1.4.0`) из [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) и установи.
 2. Включи **PhantomID** в **LSPosed** и отметь только нужные целевые приложения.
-3. Настрой профиль, при желании закрепи ярлык на рабочем столе и перезапусти целевое приложение.
+3. Настрой профиль или слоты, закрепи ярлыки на рабочем столе и перезапусти целевое приложение.
 
 ### Автор и лицензия
 Made by **Neuromaniac** · Лицензия [GPL-3.0](LICENSE)

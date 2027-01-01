@@ -19,10 +19,13 @@ data class SessionSlotInfo(
     val valuesJson: String,
     val deviceModel: String?,
     val deviceManufacturer: String?,
+    val storageMode: String = SlotMetaCodec.STORAGE_TAR,
+    val badgeColor: Int? = null,
 )
 
 object RootAppController {
     private const val SLOTS_ROOT = "/data/adb/phantom_slots"
+    private const val FAST_SLOTS_ROOT = "/data/user/0/.phantom_slots"
 
     suspend fun forceStop(packageName: String): RootActionResult = runRootCommand(
         packageName = packageName,
@@ -49,20 +52,55 @@ object RootAppController {
         successMessage = "Данные, кэш и песочница полностью очищены",
     )
 
+    suspend fun clearExternalMarkers(packageName: String): RootActionResult = runRootCommand(
+        packageName = packageName,
+        command = buildString {
+            append("am force-stop ").append(packageName).append(" && ")
+            append("rm -rf /storage/emulated/0/Android/media/").append(packageName)
+            append(" /storage/emulated/0/Android/data/").append(packageName).append("/files")
+            append(" /storage/emulated/0/Android/data/").append(packageName).append("/cache")
+            append(" /data/user/0/").append(packageName).append("/files/.phantom_sd")
+        },
+        successMessage = "Внешние маркеры очищены",
+    )
+
+    suspend fun getSlot(packageName: String, slotId: String): SessionSlotInfo? =
+        listSlots(packageName).firstOrNull { it.slotId == slotId }
+
     suspend fun listSlots(packageName: String): List<SessionSlotInfo> = withContext(Dispatchers.IO) {
         if (!SlotMetaCodec.isValidPackageName(packageName)) return@withContext emptyList()
         val pkgDir = "$SLOTS_ROOT/$packageName"
+        val fastPkgDir = "$FAST_SLOTS_ROOT/$packageName"
+        val d = '$'
         val script = """
             if [ ! -d "$pkgDir" ]; then exit 0; fi
-            for d in "$pkgDir"/*; do
-              [ -d "${'$'}d" ] || continue
-              BASE=${'$'}(basename "${'$'}d")
-              case "${'$'}BASE" in .*) continue;; esac
-              if [ -f "${'$'}d/meta.json" ]; then
-                SZ=${'$'}(stat -c '%s' "${'$'}d/data.tar" 2>/dev/null || echo 0)
+            for dir in "$pkgDir"/*; do
+              [ -d "${d}dir" ] || continue
+              BASE=${d}(basename "${d}dir")
+              case "${d}BASE" in .*) continue;; esac
+              if [ -f "${d}dir/meta.json" ]; then
+                HAS_TAR=0
+                [ -f "${d}dir/data.tar" ] && HAS_TAR=1
+                HAS_FAST=0
+                [ -d "$fastPkgDir/${d}BASE/live" ] && HAS_FAST=1
+                MODE="tar"
+                if [ "${d}HAS_FAST" = "1" ] && [ "${d}HAS_TAR" = "1" ]; then
+                  MODE="hybrid"
+                elif [ "${d}HAS_FAST" = "1" ]; then
+                  MODE="fast"
+                fi
+                if [ "${d}HAS_TAR" = "1" ]; then
+                  SZ=${d}(stat -c '%s' "${d}dir/data.tar" 2>/dev/null || echo 0)
+                elif [ "${d}HAS_FAST" = "1" ]; then
+                  KB=${d}(du -sk "$fastPkgDir/${d}BASE/live" 2>/dev/null | cut -f1)
+                  case "${d}KB" in ''|*[!0-9]*) SZ=0;; *) SZ=${d}((KB * 1024));; esac
+                else
+                  SZ=0
+                fi
                 echo "___SLOT_BEGIN___"
-                echo "${'$'}SZ"
-                cat "${'$'}d/meta.json"
+                echo "${d}SZ"
+                echo "${d}MODE"
+                cat "${d}dir/meta.json"
                 echo ""
                 echo "___SLOT_END___"
               fi
@@ -76,12 +114,19 @@ object RootAppController {
         for (blk in blocks) {
             val endIdx = blk.indexOf("___SLOT_END___")
             if (endIdx < 0) continue
-            val content = blk.substring(0, endIdx).trim()
-            val nl = content.indexOf('\n')
-            if (nl < 0) continue
-            val sizeBytes = content.substring(0, nl).trim().toLongOrNull() ?: 0L
-            val jsonStr = content.substring(nl + 1).trim()
-            SlotMetaCodec.parse(jsonStr, sizeBytes)?.let { out += it }
+            val lines = blk.substring(0, endIdx).trim().split('\n', limit = 3)
+            if (lines.size < 3) continue
+            val sizeBytes = lines[0].trim().toLongOrNull() ?: 0L
+            val diskMode = SlotMetaCodec.normalizeStorageMode(lines[1])
+            val jsonStr = lines[2].trim()
+            SlotMetaCodec.parse(jsonStr, sizeBytes)?.let { parsed ->
+                val resolvedMode = if (diskMode == SlotMetaCodec.STORAGE_TAR && parsed.storageMode == SlotMetaCodec.STORAGE_FAST) {
+                    SlotMetaCodec.STORAGE_FAST
+                } else {
+                    diskMode
+                }
+                out += parsed.copy(storageMode = resolvedMode)
+            }
         }
         out.sortedByDescending { it.savedAtMs }
     }
@@ -95,10 +140,147 @@ object RootAppController {
         valuesJson: String,
         deviceModel: String?,
         deviceManufacturer: String?,
+        moveOut: Boolean = false,
+        preferFast: Boolean = true,
+        badgeColor: Int? = null,
     ): RootActionResult = withContext(Dispatchers.IO) {
         if (!SlotMetaCodec.isValidPackageName(packageName) || !SlotMetaCodec.isValidSlotId(slotId)) {
             return@withContext RootActionResult(false, "Некорректные параметры слота")
         }
+        val color = badgeColor ?: SlotMetaCodec.pickBadgeColor(slotId)
+        val pkgDir = "$SLOTS_ROOT/$packageName"
+        val slotDir = "$pkgDir/$slotId"
+        val fastPkgDir = "$FAST_SLOTS_ROOT/$packageName"
+        val fastSlotDir = "$fastPkgDir/$slotId"
+        val dataDir = "/data/user/0/$packageName"
+
+        if (preferFast) {
+            val fastMeta = SlotMetaCodec.encode(
+                slotId = slotId,
+                title = title,
+                modelLabel = modelLabel,
+                savedAtMs = System.currentTimeMillis(),
+                rulesEncoded = rulesEncoded,
+                valuesJson = valuesJson,
+                deviceModel = deviceModel,
+                deviceManufacturer = deviceManufacturer,
+                storageMode = SlotMetaCodec.STORAGE_FAST,
+                badgeColor = color,
+            )
+            val fastMetaB64 = android.util.Base64.encodeToString(fastMeta.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+            val d = '$'
+            val fastScript = if (moveOut) {
+                """
+                set -e
+                am force-stop "$packageName"
+                mkdir -p "$slotDir" "$FAST_SLOTS_ROOT" "$fastPkgDir" "$fastSlotDir"
+                chmod 700 "$SLOTS_ROOT" "$pkgDir" "$slotDir" "$FAST_SLOTS_ROOT" "$fastPkgDir" "$fastSlotDir" 2>/dev/null || true
+                if [ -d "$dataDir" ]; then
+                  DEV_DATA=${d}(stat -c '%d' "$dataDir" 2>/dev/null || echo "")
+                  DEV_FAST=${d}(stat -c '%d' "$fastPkgDir" 2>/dev/null || echo "")
+                  if [ -z "${d}DEV_DATA" ] || [ "${d}DEV_DATA" != "${d}DEV_FAST" ]; then
+                    echo "CROSS_FS" >&2
+                    exit 42
+                  fi
+                  rm -rf "$dataDir/cache" "$dataDir/code_cache" 2>/dev/null || true
+                  LIVE_PREV="$fastSlotDir/.live_prev"
+                  LIVE_DIR="$fastSlotDir/live"
+                  rm -rf "${d}LIVE_PREV"
+                  if [ -d "${d}LIVE_DIR" ]; then mv "${d}LIVE_DIR" "${d}LIVE_PREV"; fi
+                  mkdir -p "${d}LIVE_DIR"
+                  chmod 700 "${d}LIVE_DIR" 2>/dev/null || true
+                  for item in "$dataDir"/* "$dataDir"/.[!.]* "$dataDir"/..?*; do
+                    [ -e "${d}item" ] || [ -L "${d}item" ] || continue
+                    BASE=${d}(basename "${d}item")
+                    [ "${d}BASE" = "lib" ] && continue
+                    if ! mv "${d}item" "${d}LIVE_DIR/"; then
+                      for back in "${d}LIVE_DIR"/* "${d}LIVE_DIR"/.[!.]* "${d}LIVE_DIR"/..?*; do
+                        [ -e "${d}back" ] || [ -L "${d}back" ] || continue
+                        mv "${d}back" "$dataDir/" 2>/dev/null || true
+                      done
+                      rm -rf "${d}LIVE_DIR"
+                      if [ -d "${d}LIVE_PREV" ]; then mv "${d}LIVE_PREV" "${d}LIVE_DIR"; fi
+                      exit 1
+                    fi
+                  done
+                  rm -rf "${d}LIVE_PREV"
+                fi
+                TMP_META="$slotDir/meta.json.tmp"
+                echo "$fastMetaB64" | base64 -d > "${d}TMP_META"
+                chmod 600 "${d}TMP_META" 2>/dev/null || true
+                mv -f "${d}TMP_META" "$slotDir/meta.json"
+                """.trimIndent()
+            } else {
+                """
+                set -e
+                am force-stop "$packageName"
+                mkdir -p "$slotDir" "$FAST_SLOTS_ROOT" "$fastPkgDir" "$fastSlotDir"
+                chmod 700 "$SLOTS_ROOT" "$pkgDir" "$slotDir" "$FAST_SLOTS_ROOT" "$fastPkgDir" "$fastSlotDir" 2>/dev/null || true
+                if [ -d "$dataDir" ]; then
+                  DEV_DATA=${d}(stat -c '%d' "$dataDir" 2>/dev/null || echo "")
+                  DEV_FAST=${d}(stat -c '%d' "$fastPkgDir" 2>/dev/null || echo "")
+                  if [ -z "${d}DEV_DATA" ] || [ "${d}DEV_DATA" != "${d}DEV_FAST" ]; then
+                    echo "CROSS_FS" >&2
+                    exit 42
+                  fi
+                  LIVE_TMP="$fastSlotDir/live.tmp"
+                  LIVE_PREV="$fastSlotDir/.live_prev"
+                  LIVE_DIR="$fastSlotDir/live"
+                  rm -rf "${d}LIVE_TMP" "${d}LIVE_PREV"
+                  mkdir -p "${d}LIVE_TMP"
+                  chmod 700 "${d}LIVE_TMP" 2>/dev/null || true
+                  for item in "$dataDir"/* "$dataDir"/.[!.]* "$dataDir"/..?*; do
+                    [ -e "${d}item" ] || [ -L "${d}item" ] || continue
+                    BASE=${d}(basename "${d}item")
+                    case "${d}BASE" in lib|cache|code_cache) continue;; esac
+                    cp -a "${d}item" "${d}LIVE_TMP/" || { rm -rf "${d}LIVE_TMP"; exit 1; }
+                  done
+                  if [ -d "${d}LIVE_DIR" ]; then mv "${d}LIVE_DIR" "${d}LIVE_PREV"; fi
+                  mv "${d}LIVE_TMP" "${d}LIVE_DIR"
+                  rm -rf "${d}LIVE_PREV"
+                fi
+                TMP_META="$slotDir/meta.json.tmp"
+                echo "$fastMetaB64" | base64 -d > "${d}TMP_META"
+                chmod 600 "${d}TMP_META" 2>/dev/null || true
+                mv -f "${d}TMP_META" "$slotDir/meta.json"
+                """.trimIndent()
+            }
+            val fastRes = execSu(fastScript)
+            if (fastRes.exitCode == 0) {
+                return@withContext RootActionResult(
+                    true,
+                    if (moveOut) "Слот «$title» перенесён мгновенно (FAST)" else "Слот «$title» сохранён (FAST)",
+                )
+            }
+            if (moveOut) {
+                return@withContext RootActionResult(false, "Ошибка быстрого переноса слота: ${fastRes.detail}")
+            }
+        }
+
+        saveSlotTarInternal(
+            packageName = packageName,
+            slotId = slotId,
+            title = title,
+            modelLabel = modelLabel,
+            rulesEncoded = rulesEncoded,
+            valuesJson = valuesJson,
+            deviceModel = deviceModel,
+            deviceManufacturer = deviceManufacturer,
+            badgeColor = color,
+        )
+    }
+
+    private fun saveSlotTarInternal(
+        packageName: String,
+        slotId: String,
+        title: String,
+        modelLabel: String,
+        rulesEncoded: String,
+        valuesJson: String,
+        deviceModel: String?,
+        deviceManufacturer: String?,
+        badgeColor: Int,
+    ): RootActionResult {
         val metaJson = SlotMetaCodec.encode(
             slotId = slotId,
             title = title,
@@ -108,12 +290,14 @@ object RootAppController {
             valuesJson = valuesJson,
             deviceModel = deviceModel,
             deviceManufacturer = deviceManufacturer,
+            storageMode = SlotMetaCodec.STORAGE_TAR,
+            badgeColor = badgeColor,
         )
-
         val metaB64 = android.util.Base64.encodeToString(metaJson.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
         val pkgDir = "$SLOTS_ROOT/$packageName"
         val slotDir = "$pkgDir/$slotId"
         val dataDir = "/data/user/0/$packageName"
+        val d = '$'
         val script = """
             set -e
             am force-stop "$packageName"
@@ -123,53 +307,203 @@ object RootAppController {
               TMP_TAR="$slotDir/data.tar.tmp"
               TMP_SHA="$slotDir/data.sha256.tmp"
               TAR_ERR="$slotDir/tar.err"
-              rm -f "${'$'}TMP_TAR" "${'$'}TMP_SHA" "${'$'}TAR_ERR"
-              tar -cf "${'$'}TMP_TAR" -C "$dataDir" --exclude='./lib' --exclude='./cache' --exclude='./code_cache' . 2>"${'$'}TAR_ERR" \
-                || tar -cf "${'$'}TMP_TAR" -C "$dataDir" . 2>>"${'$'}TAR_ERR" || true
-              if [ ! -s "${'$'}TMP_TAR" ]; then
-                cat "${'$'}TAR_ERR" >&2 || true
-                rm -f "${'$'}TMP_TAR" "${'$'}TMP_SHA" "${'$'}TAR_ERR"
+              rm -f "${d}TMP_TAR" "${d}TMP_SHA" "${d}TAR_ERR"
+              tar -cf "${d}TMP_TAR" -C "$dataDir" --exclude='./lib' --exclude='./cache' --exclude='./code_cache' . 2>"${d}TAR_ERR" \
+                || tar -cf "${d}TMP_TAR" -C "$dataDir" . 2>>"${d}TAR_ERR" || true
+              if [ ! -s "${d}TMP_TAR" ]; then
+                cat "${d}TAR_ERR" >&2 || true
+                rm -f "${d}TMP_TAR" "${d}TMP_SHA" "${d}TAR_ERR"
                 exit 1
               fi
-              if ! tar -tf "${'$'}TMP_TAR" >/dev/null 2>>"${'$'}TAR_ERR"; then
+              if ! tar -tf "${d}TMP_TAR" >/dev/null 2>>"${d}TAR_ERR"; then
                 echo "Проверка целостности архива не прошла" >&2
-                cat "${'$'}TAR_ERR" >&2 || true
-                rm -f "${'$'}TMP_TAR" "${'$'}TMP_SHA" "${'$'}TAR_ERR"
+                cat "${d}TAR_ERR" >&2 || true
+                rm -f "${d}TMP_TAR" "${d}TMP_SHA" "${d}TAR_ERR"
                 exit 1
               fi
-              HASH=${'$'}(sha256sum "${'$'}TMP_TAR" | cut -d' ' -f1)
-              if [ -z "${'$'}HASH" ]; then
+              HASH=${d}(sha256sum "${d}TMP_TAR" | cut -d' ' -f1)
+              if [ -z "${d}HASH" ]; then
                 echo "Не удалось посчитать SHA-256 архива" >&2
-                rm -f "${'$'}TMP_TAR" "${'$'}TMP_SHA" "${'$'}TAR_ERR"
+                rm -f "${d}TMP_TAR" "${d}TMP_SHA" "${d}TAR_ERR"
                 exit 1
               fi
-              echo "${'$'}HASH  data.tar" > "${'$'}TMP_SHA"
-              chmod 600 "${'$'}TMP_TAR" "${'$'}TMP_SHA" 2>/dev/null || true
-              mv -f "${'$'}TMP_TAR" "$slotDir/data.tar"
-              mv -f "${'$'}TMP_SHA" "$slotDir/data.sha256"
-              rm -f "${'$'}TAR_ERR"
+              echo "${d}HASH  data.tar" > "${d}TMP_SHA"
+              chmod 600 "${d}TMP_TAR" "${d}TMP_SHA" 2>/dev/null || true
+              mv -f "${d}TMP_TAR" "$slotDir/data.tar"
+              mv -f "${d}TMP_SHA" "$slotDir/data.sha256"
+              rm -f "${d}TAR_ERR"
             fi
             TMP_META="$slotDir/meta.json.tmp"
-            echo "$metaB64" | base64 -d > "${'$'}TMP_META"
-            chmod 600 "${'$'}TMP_META" 2>/dev/null || true
-            mv -f "${'$'}TMP_META" "$slotDir/meta.json"
+            echo "$metaB64" | base64 -d > "${d}TMP_META"
+            chmod 600 "${d}TMP_META" 2>/dev/null || true
+            mv -f "${d}TMP_META" "$slotDir/meta.json"
         """.trimIndent()
         val res = execSu(script)
-        if (res.exitCode == 0) {
-            RootActionResult(true, "Слот «$title» сохранён (SHA-256 проверен)")
+        return if (res.exitCode == 0) {
+            RootActionResult(true, "Слот «$title» сохранён (TAR + SHA-256)")
         } else {
             RootActionResult(false, "Ошибка сохранения слота: ${res.detail}")
         }
     }
 
-    suspend fun restoreSlot(packageName: String, slotId: String): RootActionResult = withContext(Dispatchers.IO) {
+    suspend fun backupSlotToTar(
+        packageName: String,
+        slot: SessionSlotInfo,
+        isActiveSlot: Boolean,
+    ): RootActionResult = withContext(Dispatchers.IO) {
+        if (!SlotMetaCodec.isValidPackageName(packageName) || !SlotMetaCodec.isValidSlotId(slot.slotId)) {
+            return@withContext RootActionResult(false, "Некорректный слот")
+        }
+        val pkgDir = "$SLOTS_ROOT/$packageName"
+        val slotDir = "$pkgDir/${slot.slotId}"
+        val srcDir = if (isActiveSlot) "/data/user/0/$packageName" else "$FAST_SLOTS_ROOT/$packageName/${slot.slotId}/live"
+        val metaJson = SlotMetaCodec.encode(
+            slotId = slot.slotId,
+            title = slot.title,
+            modelLabel = slot.modelLabel,
+            savedAtMs = slot.savedAtMs,
+            rulesEncoded = slot.rulesEncoded,
+            valuesJson = slot.valuesJson,
+            deviceModel = slot.deviceModel,
+            deviceManufacturer = slot.deviceManufacturer,
+            storageMode = SlotMetaCodec.STORAGE_HYBRID,
+            badgeColor = slot.badgeColor,
+        )
+        val metaB64 = android.util.Base64.encodeToString(metaJson.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        val d = '$'
+        val script = """
+            set -e
+            [ -d "$srcDir" ] || { echo "Данные слота не найдены" >&2; exit 1; }
+            if [ "$isActiveSlot" = "true" ]; then am force-stop "$packageName"; fi
+            mkdir -p "$slotDir"
+            TMP_TAR="$slotDir/data.tar.tmp"
+            TMP_SHA="$slotDir/data.sha256.tmp"
+            rm -f "${d}TMP_TAR" "${d}TMP_SHA"
+            tar -cf "${d}TMP_TAR" -C "$srcDir" --exclude='./lib' --exclude='./cache' --exclude='./code_cache' .
+            [ -s "${d}TMP_TAR" ] || { rm -f "${d}TMP_TAR"; echo "Архив пуст" >&2; exit 1; }
+            tar -tf "${d}TMP_TAR" >/dev/null
+            HASH=${d}(sha256sum "${d}TMP_TAR" | cut -d' ' -f1)
+            [ -n "${d}HASH" ] || { rm -f "${d}TMP_TAR"; exit 1; }
+            echo "${d}HASH  data.tar" > "${d}TMP_SHA"
+            chmod 600 "${d}TMP_TAR" "${d}TMP_SHA" 2>/dev/null || true
+            mv -f "${d}TMP_TAR" "$slotDir/data.tar"
+            mv -f "${d}TMP_SHA" "$slotDir/data.sha256"
+            echo "$metaB64" | base64 -d > "$slotDir/meta.json.tmp"
+            chmod 600 "$slotDir/meta.json.tmp" 2>/dev/null || true
+            mv -f "$slotDir/meta.json.tmp" "$slotDir/meta.json"
+        """.trimIndent()
+        val res = execSu(script)
+        if (res.exitCode == 0) {
+            RootActionResult(true, "Бэкап «${slot.title}» готов (TAR + SHA-256)")
+        } else {
+            RootActionResult(false, "Ошибка бэкапа: ${res.detail}")
+        }
+    }
+
+    suspend fun restoreSlot(
+        packageName: String,
+        slotId: String,
+        currentActiveSlotId: String? = null,
+    ): RootActionResult = withContext(Dispatchers.IO) {
         if (!SlotMetaCodec.isValidPackageName(packageName) || !SlotMetaCodec.isValidSlotId(slotId)) {
             return@withContext RootActionResult(false, "Некорректный слот")
         }
         val pkgDir = "$SLOTS_ROOT/$packageName"
         val slotDir = "$pkgDir/$slotId"
+        val fastPkgDir = "$FAST_SLOTS_ROOT/$packageName"
+        val targetLive = "$fastPkgDir/$slotId/live"
         val dataDir = "/data/user/0/$packageName"
-        val script = """
+        val validActive = currentActiveSlotId?.takeIf { SlotMetaCodec.isValidSlotId(it) }
+        val saveKey = if (validActive != null && validActive != slotId) validActive else ".last_unsaved"
+        val saveLive = if (saveKey == ".last_unsaved") "$fastPkgDir/.last_unsaved" else "$fastPkgDir/$saveKey/live"
+        val d = '$'
+
+        if (validActive == slotId) {
+            val checkRes = execSu("if [ -d \"$targetLive\" ]; then am force-stop \"$packageName\"; echo ALREADY_FAST; fi")
+            if (checkRes.exitCode == 0 && checkRes.stdout.contains("ALREADY_FAST")) {
+                return@withContext RootActionResult(true, "Слот уже активен — профиль применён")
+            }
+        }
+
+        val fastSwapScript = """
+            set -e
+            [ -d "$targetLive" ] || exit 43
+            HAS_DATA=${d}(ls -A "$targetLive" 2>/dev/null | head -n 1 || true)
+            [ -n "${d}HAS_DATA" ] || exit 43
+            [ -d "$dataDir" ] || { echo "Папка данных приложения не найдена" >&2; exit 1; }
+            DEV_DATA=${d}(stat -c '%d' "$dataDir" 2>/dev/null || echo "")
+            DEV_FAST=${d}(stat -c '%d' "$fastPkgDir" 2>/dev/null || echo "")
+            if [ -z "${d}DEV_DATA" ] || [ "${d}DEV_DATA" != "${d}DEV_FAST" ]; then
+              exit 43
+            fi
+            am force-stop "$packageName"
+            OWNER=${d}(stat -c '%u:%g' "$dataDir" 2>/dev/null || echo "")
+            CTX=${d}(stat -c '%C' "$dataDir" 2>/dev/null || echo "")
+            SAVE_PARENT=${d}(dirname "$saveLive")
+            SAVE_PREV="$fastPkgDir/.prev_live"
+            mkdir -p "${d}SAVE_PARENT"
+            chmod 700 "$FAST_SLOTS_ROOT" "$fastPkgDir" "${d}SAVE_PARENT" 2>/dev/null || true
+            rm -rf "${d}SAVE_PREV"
+            if [ -d "$saveLive" ]; then mv "$saveLive" "${d}SAVE_PREV"; fi
+            mkdir -p "$saveLive"
+            chmod 700 "$saveLive" 2>/dev/null || true
+            rollback_fast() {
+              for back in "$dataDir"/* "$dataDir"/.[!.]* "$dataDir"/..?*; do
+                [ -e "${d}back" ] || [ -L "${d}back" ] || continue
+                BASE=${d}(basename "${d}back")
+                [ "${d}BASE" = "lib" ] && continue
+                mv "${d}back" "$targetLive/" 2>/dev/null || true
+              done
+              for orig in "$saveLive"/* "$saveLive"/.[!.]* "$saveLive"/..?*; do
+                [ -e "${d}orig" ] || [ -L "${d}orig" ] || continue
+                mv "${d}orig" "$dataDir/" 2>/dev/null || true
+              done
+              rm -rf "$saveLive"
+              if [ -d "${d}SAVE_PREV" ]; then mv "${d}SAVE_PREV" "$saveLive"; fi
+            }
+            for item in "$dataDir"/* "$dataDir"/.[!.]* "$dataDir"/..?*; do
+              [ -e "${d}item" ] || [ -L "${d}item" ] || continue
+              BASE=${d}(basename "${d}item")
+              [ "${d}BASE" = "lib" ] && continue
+              if ! mv "${d}item" "$saveLive/"; then
+                rollback_fast
+                echo "Не удалось сохранить текущий слот — откат" >&2
+                exit 1
+              fi
+            done
+            FIRST_MOVED=""
+            for item in "$targetLive"/* "$targetLive"/.[!.]* "$targetLive"/..?*; do
+              [ -e "${d}item" ] || [ -L "${d}item" ] || continue
+              BASE=${d}(basename "${d}item")
+              [ "${d}BASE" = "lib" ] && continue
+              if ! mv "${d}item" "$dataDir/"; then
+                rollback_fast
+                echo "Ошибка переноса слота — выполнен откат" >&2
+                exit 1
+              fi
+              if [ -z "${d}FIRST_MOVED" ]; then FIRST_MOVED="$dataDir/${d}BASE"; fi
+            done
+            if [ -n "${d}FIRST_MOVED" ] && [ -n "${d}OWNER" ]; then
+              M_OWNER=${d}(stat -c '%u:%g' "${d}FIRST_MOVED" 2>/dev/null || echo "")
+              M_CTX=${d}(stat -c '%C' "${d}FIRST_MOVED" 2>/dev/null || echo "")
+              if [ "${d}M_OWNER" != "${d}OWNER" ]; then
+                chown -R "${d}OWNER" "$dataDir" 2>/dev/null || true
+              fi
+              if [ -n "${d}CTX" ] && [ "${d}M_CTX" != "${d}CTX" ]; then
+                restorecon -R "$dataDir" 2>/dev/null || true
+              fi
+            fi
+            rm -rf "${d}SAVE_PREV"
+        """.trimIndent()
+        val fastRes = execSu(fastSwapScript)
+        if (fastRes.exitCode == 0) {
+            return@withContext RootActionResult(true, "Мгновенный вход в слот (FAST • 0 МБ лишней RAM)")
+        }
+        if (fastRes.exitCode != 43) {
+            return@withContext RootActionResult(false, "Ошибка переключения слота: ${fastRes.detail}")
+        }
+
+        val tarScript = """
             set -e
             [ -d "$slotDir" ] || { echo "Слот не найден" >&2; exit 1; }
             if [ -f "$slotDir/data.tar" ] && [ -d "$dataDir" ]; then
@@ -178,9 +512,9 @@ object RootAppController {
                 exit 1
               fi
               if [ -f "$slotDir/data.sha256" ]; then
-                EXP=${'$'}(cut -d' ' -f1 "$slotDir/data.sha256" | tr -d '[:space:]')
-                ACT=${'$'}(sha256sum "$slotDir/data.tar" | cut -d' ' -f1 | tr -d '[:space:]')
-                if [ -z "${'$'}EXP" ] || [ "${'$'}EXP" != "${'$'}ACT" ]; then
+                EXP=${d}(cut -d' ' -f1 "$slotDir/data.sha256" | tr -d '[:space:]')
+                ACT=${d}(sha256sum "$slotDir/data.tar" | cut -d' ' -f1 | tr -d '[:space:]')
+                if [ -z "${d}EXP" ] || [ "${d}EXP" != "${d}ACT" ]; then
                   echo "SHA-256 не совпадает — данные приложения не тронуты" >&2
                   exit 1
                 fi
@@ -191,57 +525,58 @@ object RootAppController {
               fi
               STAGE="$pkgDir/.restore_tmp"
               ROLLBACK="$pkgDir/.rollback_tmp"
-              rm -rf "${'$'}STAGE" "${'$'}ROLLBACK"
-              mkdir -p "${'$'}STAGE" "${'$'}ROLLBACK"
-              if ! tar -xf "$slotDir/data.tar" -C "${'$'}STAGE"; then
-                rm -rf "${'$'}STAGE" "${'$'}ROLLBACK"
+              rm -rf "${d}STAGE" "${d}ROLLBACK"
+              mkdir -p "${d}STAGE" "${d}ROLLBACK"
+              if ! tar -xf "$slotDir/data.tar" -C "${d}STAGE"; then
+                rm -rf "${d}STAGE" "${d}ROLLBACK"
                 echo "Ошибка распаковки во временную папку — данные не тронуты" >&2
                 exit 1
               fi
               am force-stop "$packageName"
-              OWNER=${'$'}(stat -c '%u:%g' "$dataDir" 2>/dev/null || true)
+              OWNER=${d}(stat -c '%u:%g' "$dataDir" 2>/dev/null || true)
               rollback() {
                 find "$dataDir" -mindepth 1 -maxdepth 1 ! -name 'lib' -exec rm -rf {} + 2>/dev/null || true
-                for item in "${'$'}ROLLBACK"/* "${'$'}ROLLBACK"/.[!.]* "${'$'}ROLLBACK"/..?*; do
-                  [ -e "${'$'}item" ] || continue
-                  mv "${'$'}item" "$dataDir/" 2>/dev/null || true
+                for item in "${d}ROLLBACK"/* "${d}ROLLBACK"/.[!.]* "${d}ROLLBACK"/..?*; do
+                  [ -e "${d}item" ] || [ -L "${d}item" ] || continue
+                  mv "${d}item" "$dataDir/" 2>/dev/null || true
                 done
-                if [ -n "${'$'}OWNER" ]; then chown -R "${'$'}OWNER" "$dataDir" 2>/dev/null || true; fi
+                if [ -n "${d}OWNER" ]; then chown -R "${d}OWNER" "$dataDir" 2>/dev/null || true; fi
                 restorecon -R "$dataDir" 2>/dev/null || true
-                rm -rf "${'$'}STAGE" "${'$'}ROLLBACK"
+                rm -rf "${d}STAGE" "${d}ROLLBACK"
               }
-              # Move current dataDir entries (except lib) into rollback snapshot on same filesystem.
               for item in "$dataDir"/* "$dataDir"/.[!.]* "$dataDir"/..?*; do
-                [ -e "${'$'}item" ] || continue
-                BASE=${'$'}(basename "${'$'}item")
-                [ "${'$'}BASE" = "lib" ] && continue
-                if ! mv "${'$'}item" "${'$'}ROLLBACK/"; then
+                [ -e "${d}item" ] || [ -L "${d}item" ] || continue
+                BASE=${d}(basename "${d}item")
+                [ "${d}BASE" = "lib" ] && continue
+                if ! mv "${d}item" "${d}ROLLBACK/"; then
                   rollback
                   echo "Не удалось подготовить откат — состояние восстановлено" >&2
                   exit 1
                 fi
               done
-              # Move staged entries into place; roll back cleanly on any failure.
-              for item in "${'$'}STAGE"/* "${'$'}STAGE"/.[!.]* "${'$'}STAGE"/..?*; do
-                [ -e "${'$'}item" ] || continue
-                BASE=${'$'}(basename "${'$'}item")
-                [ "${'$'}BASE" = "lib" ] && continue
-                if ! mv "${'$'}item" "$dataDir/"; then
+              for item in "${d}STAGE"/* "${d}STAGE"/.[!.]* "${d}STAGE"/..?*; do
+                [ -e "${d}item" ] || [ -L "${d}item" ] || continue
+                BASE=${d}(basename "${d}item")
+                [ "${d}BASE" = "lib" ] && continue
+                if ! mv "${d}item" "$dataDir/"; then
                   rollback
                   echo "Ошибка переноса данных слота — выполнен откат" >&2
                   exit 1
                 fi
               done
-              if [ -n "${'$'}OWNER" ]; then
-                chown -R "${'$'}OWNER" "$dataDir" 2>/dev/null || true
+              if [ -n "${d}OWNER" ]; then
+                chown -R "${d}OWNER" "$dataDir" 2>/dev/null || true
               fi
               restorecon -R "$dataDir" 2>/dev/null || true
-              rm -rf "${'$'}STAGE" "${'$'}ROLLBACK"
+              rm -rf "${d}STAGE" "${d}ROLLBACK"
+            else
+              echo "Данные слота отсутствуют" >&2
+              exit 1
             fi
         """.trimIndent()
-        val res = execSu(script)
+        val res = execSu(tarScript)
         if (res.exitCode == 0) {
-            RootActionResult(true, "Данные и личность слота восстановлены (с проверкой целостности)")
+            RootActionResult(true, "Данные и личность слота восстановлены (TAR + SHA-256)")
         } else {
             RootActionResult(false, "Ошибка восстановления: ${res.detail}")
         }
@@ -251,7 +586,7 @@ object RootAppController {
         if (!SlotMetaCodec.isValidPackageName(packageName) || !SlotMetaCodec.isValidSlotId(slotId)) {
             return@withContext RootActionResult(false, "Некорректный слот")
         }
-        val res = execSu("rm -rf \"$SLOTS_ROOT/$packageName/$slotId\"")
+        val res = execSu("rm -rf \"$SLOTS_ROOT/$packageName/$slotId\" \"$FAST_SLOTS_ROOT/$packageName/$slotId\"")
         if (res.exitCode == 0) {
             RootActionResult(true, "Слот удалён")
         } else {
@@ -277,6 +612,8 @@ object RootAppController {
                 valuesJson = slot.valuesJson,
                 deviceModel = slot.deviceModel,
                 deviceManufacturer = slot.deviceManufacturer,
+                storageMode = slot.storageMode,
+                badgeColor = slot.badgeColor,
             )
             val metaB64 = android.util.Base64.encodeToString(metaJson.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
             val slotDir = "$SLOTS_ROOT/$packageName/${slot.slotId}"
@@ -287,6 +624,35 @@ object RootAppController {
                 RootActionResult(true, "Переименовано в «$cleanTitle»")
             } else {
                 RootActionResult(false, "Не удалось переименовать: ${res.detail}")
+            }
+        }
+
+    suspend fun isBackgroundRestricted(packageName: String): Boolean = withContext(Dispatchers.IO) {
+        if (!SlotMetaCodec.isValidPackageName(packageName)) return@withContext false
+        val res = execSu("am get-standby-bucket \"$packageName\" 2>/dev/null || true", timeoutMs = 10_000L)
+        if (res.exitCode != 0) return@withContext false
+        val bucket = res.stdout.trim().toIntOrNull() ?: return@withContext false
+        bucket >= 45
+    }
+
+    suspend fun setBackgroundRestricted(packageName: String, restricted: Boolean): RootActionResult =
+        withContext(Dispatchers.IO) {
+            if (!SlotMetaCodec.isValidPackageName(packageName)) {
+                return@withContext RootActionResult(false, "Некорректное имя пакета")
+            }
+            val bucket = if (restricted) "restricted" else "active"
+            val appop = if (restricted) "ignore" else "allow"
+            val res = execSu(
+                "am set-standby-bucket \"$packageName\" $bucket && cmd appops set \"$packageName\" RUN_ANY_IN_BACKGROUND $appop",
+                timeoutMs = 10_000L,
+            )
+            if (res.exitCode == 0) {
+                RootActionResult(
+                    true,
+                    if (restricted) "Фон ограничен (standby: restricted)" else "Фон снова разрешён (standby: active)",
+                )
+            } else {
+                RootActionResult(false, "Не удалось изменить фоновый режим: ${res.detail}")
             }
         }
 

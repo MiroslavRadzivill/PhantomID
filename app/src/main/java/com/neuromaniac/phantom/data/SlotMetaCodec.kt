@@ -6,13 +6,37 @@ import org.json.JSONObject
  * Pure-JVM codec and validation helpers for session slot metadata and SHA-256 manifests.
  */
 object SlotMetaCodec {
+    const val STORAGE_FAST = "fast"
+    const val STORAGE_TAR = "tar"
+    const val STORAGE_HYBRID = "hybrid"
+
     private val validPackageRegex = Regex("^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)*$")
     private val validSlotRegex = Regex("^[a-zA-Z0-9_-]{1,32}$")
     private val sha256HexRegex = Regex("^[a-f0-9]{64}$")
+    private val badgePalette = intArrayOf(
+        0xFF3B82F6.toInt(),
+        0xFF10B981.toInt(),
+        0xFFEF4444.toInt(),
+        0xFFF59E0B.toInt(),
+        0xFF8B5CF6.toInt(),
+        0xFF06B6D4.toInt(),
+        0xFFEC4899.toInt(),
+    )
 
     fun isValidPackageName(packageName: String): Boolean = validPackageRegex.matches(packageName)
 
     fun isValidSlotId(slotId: String): Boolean = validSlotRegex.matches(slotId)
+
+    fun normalizeStorageMode(raw: String?): String = when (raw?.trim()?.lowercase()) {
+        STORAGE_FAST -> STORAGE_FAST
+        STORAGE_HYBRID -> STORAGE_HYBRID
+        else -> STORAGE_TAR
+    }
+
+    fun pickBadgeColor(slotId: String): Int {
+        val idx = (slotId.hashCode() and 0x7FFFFFFF) % badgePalette.size
+        return badgePalette[idx]
+    }
 
     fun encode(
         slotId: String,
@@ -23,6 +47,8 @@ object SlotMetaCodec {
         valuesJson: String,
         deviceModel: String?,
         deviceManufacturer: String?,
+        storageMode: String = STORAGE_TAR,
+        badgeColor: Int? = null,
     ): String = JSONObject().apply {
         put("slotId", slotId)
         put("title", title)
@@ -32,6 +58,10 @@ object SlotMetaCodec {
         put("values", valuesJson)
         put("deviceModel", deviceModel ?: "")
         put("deviceManufacturer", deviceManufacturer ?: "")
+        put("storageMode", normalizeStorageMode(storageMode))
+        if (badgeColor != null) {
+            put("badgeColor", badgeColor)
+        }
     }.toString()
 
     fun parse(jsonStr: String, sizeBytes: Long): SessionSlotInfo? = runCatching {
@@ -39,6 +69,11 @@ object SlotMetaCodec {
         val slotId = obj.getString("slotId")
         if (!isValidSlotId(slotId)) return null
         val rawTitle = obj.optString("title", "").trim()
+        val badgeColor = if (obj.has("badgeColor") && !obj.isNull("badgeColor")) {
+            obj.optInt("badgeColor")
+        } else {
+            null
+        }
         SessionSlotInfo(
             slotId = slotId,
             title = rawTitle.ifBlank { slotId },
@@ -49,6 +84,8 @@ object SlotMetaCodec {
             valuesJson = obj.optString("values", "{}"),
             deviceModel = obj.optString("deviceModel").takeIf { it.isNotBlank() },
             deviceManufacturer = obj.optString("deviceManufacturer").takeIf { it.isNotBlank() },
+            storageMode = normalizeStorageMode(obj.optString("storageMode", STORAGE_TAR)),
+            badgeColor = badgeColor,
         )
     }.getOrNull()
 

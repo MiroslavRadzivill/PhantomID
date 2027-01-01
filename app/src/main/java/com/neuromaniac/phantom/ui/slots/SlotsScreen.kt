@@ -1,6 +1,7 @@
 package com.neuromaniac.phantom.ui.slots
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,8 +26,10 @@ import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -48,10 +53,12 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.neuromaniac.phantom.PrivacyKitApplication
 import com.neuromaniac.phantom.data.SessionSlotInfo
+import com.neuromaniac.phantom.data.SlotMetaCodec
 import com.neuromaniac.phantom.data.model.CarrierProfiles
 import com.neuromaniac.phantom.data.model.IdentifierRuleType
 import com.neuromaniac.phantom.data.model.ProfileConsistencyChecker
 import com.neuromaniac.phantom.ui.appspoof.AppSpoofViewModel
+import com.neuromaniac.phantom.ui.shortcut.ShortcutBadgeHelper
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Button
@@ -64,6 +71,7 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Surface
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -100,6 +108,7 @@ fun SlotsScreen(
     val slots by viewModel.slots.collectAsState()
     val activeSlotId by viewModel.activeSlotId.collectAsState()
     val isBusy by viewModel.isBusy.collectAsState()
+    val bgRestricted by viewModel.bgRestricted.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -113,6 +122,7 @@ fun SlotsScreen(
 
     LaunchedEffect(Unit) {
         viewModel.refreshSlots()
+        viewModel.refreshBackgroundRestricted()
     }
     LaunchedEffect(slots.size) {
         val nextName = "Аккаунт ${slots.size + 1}"
@@ -416,6 +426,19 @@ fun SlotsScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            color = MiuixTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = "1 активный слот • 0 МБ лишней RAM • O(1) FAST свап",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
                         TextField(
                             value = newSlotName,
@@ -468,6 +491,40 @@ fun SlotsScreen(
                 }
             }
 
+            // Opt-in background restriction (standby-bucket=restricted)
+            item {
+                Surface(
+                    color = MiuixTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Ограничить фон (opt-in)",
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = "standby-bucket=restricted: экономит RAM/батарею, может задержать пуши",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = bgRestricted,
+                            onCheckedChange = {
+                                if (!isBusy) viewModel.toggleBackgroundRestricted(::notify)
+                            },
+                        )
+                    }
+                }
+            }
+
             // Simple explainer card
             if (slots.isEmpty()) {
                 item {
@@ -510,6 +567,17 @@ fun SlotsScreen(
                         isActive = slot.slotId == activeSlotId,
                         enabled = !isBusy,
                         onLoad = { viewModel.restoreSlot(context, slot, ::notify) },
+                        onPinShortcut = {
+                            val ok = ShortcutBadgeHelper.pinSlotShortcut(
+                                context = context,
+                                appId = appId,
+                                appName = viewModel.appInfo.name,
+                                appIcon = viewModel.appInfo.icon,
+                                slot = slot,
+                            )
+                            notify(if (ok) "Ярлык «${slot.title}» отправлен на рабочий стол" else "Лаунчер не поддерживает закрепление ярлыков")
+                        },
+                        onBackup = { viewModel.backupSlot(slot, ::notify) },
                         onOverwrite = { overwriteTarget = slot },
                         onRename = {
                             renameText = slot.title
@@ -529,10 +597,20 @@ private fun SlotCard(
     isActive: Boolean,
     enabled: Boolean,
     onLoad: () -> Unit,
+    onPinShortcut: () -> Unit,
+    onBackup: () -> Unit,
     onOverwrite: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val badgeColor = remember(slot.slotId, slot.badgeColor) {
+        Color(slot.badgeColor ?: SlotMetaCodec.pickBadgeColor(slot.slotId))
+    }
+    val modeLabel = when (slot.storageMode) {
+        SlotMetaCodec.STORAGE_HYBRID -> "FAST+TAR"
+        SlotMetaCodec.STORAGE_FAST -> "FAST"
+        else -> "TAR"
+    }
     val sizeStr = remember(slot.sizeBytes) {
         if (slot.sizeBytes >= 1024 * 1024) {
             String.format(Locale.US, "%.1f МБ", slot.sizeBytes / (1024.0 * 1024.0))
@@ -573,6 +651,13 @@ private fun SlotCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(badgeColor),
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = slot.title,
                     style = MiuixTheme.textStyles.body1,
@@ -581,7 +666,24 @@ private fun SlotCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                Surface(
+                    color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(6.dp),
+                ) {
+                    Text(
+                        text = modeLabel,
+                        color = if (slot.storageMode == SlotMetaCodec.STORAGE_TAR) {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        } else {
+                            Color(0xFF10B981)
+                        },
+                        style = MiuixTheme.textStyles.footnote2,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
                 if (isActive) {
+                    Spacer(Modifier.width(6.dp))
                     Surface(
                         color = MiuixTheme.colorScheme.primary.copy(alpha = 0.16f),
                         shape = RoundedCornerShape(8.dp),
@@ -641,10 +743,33 @@ private fun SlotCard(
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (isActive) "Перезагрузить этот слот" else "Войти в этот слот")
+                Text(if (isActive) "Перезагрузить профиль слота" else "Войти в этот слот")
             }
 
             Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SlotActionButton(
+                    icon = Icons.Filled.Home,
+                    label = "Ярлык",
+                    tint = MiuixTheme.colorScheme.primary,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                    onClick = onPinShortcut,
+                )
+                SlotActionButton(
+                    icon = Icons.Filled.Save,
+                    label = if (slot.storageMode == SlotMetaCodec.STORAGE_HYBRID) "Обн. бэкап" else "Бэкап .tar",
+                    tint = MiuixTheme.colorScheme.onSurface,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1.1f),
+                    onClick = onBackup,
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

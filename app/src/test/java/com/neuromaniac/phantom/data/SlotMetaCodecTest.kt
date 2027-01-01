@@ -89,4 +89,35 @@ class SlotMetaCodecTest {
         assertFalse(SlotMetaCodec.sha256Matches("$hash  data.tar", "$otherHash  data.tar"))
         assertFalse(SlotMetaCodec.sha256Matches("", hash))
     }
+
+    @Test
+    fun roundTripsStorageModeAndBadgeColorWithLegacyDefaults() {
+        val color = 0xFF10B981.toInt()
+        val fastJson = SlotMetaCodec.encode(
+            slotId = "slot_fast_1",
+            title = "Work",
+            modelLabel = "Pixel 9",
+            savedAtMs = 1_750_000_000_000L,
+            rulesEncoded = "android_id=STATIC",
+            valuesJson = "{}",
+            deviceModel = "Pixel 9",
+            deviceManufacturer = "Google",
+            storageMode = SlotMetaCodec.STORAGE_HYBRID,
+            badgeColor = color,
+        )
+        val parsed = SlotMetaCodec.parse(fastJson, 2048L)!!
+        assertEquals(SlotMetaCodec.STORAGE_HYBRID, parsed.storageMode)
+        assertEquals(color, parsed.badgeColor)
+
+        val legacy = SlotMetaCodec.parse("""{"slotId":"slot_old","title":"Legacy"}""", 1024L)!!
+        assertEquals(SlotMetaCodec.STORAGE_TAR, legacy.storageMode)
+        assertNull(legacy.badgeColor)
+
+        assertEquals(SlotMetaCodec.STORAGE_TAR, SlotMetaCodec.normalizeStorageMode("unknown"))
+        assertEquals(SlotMetaCodec.STORAGE_FAST, SlotMetaCodec.normalizeStorageMode("FAST"))
+        assertEquals(
+            SlotMetaCodec.pickBadgeColor("slot_abc"),
+            SlotMetaCodec.pickBadgeColor("slot_abc"),
+        )
+    }
 }

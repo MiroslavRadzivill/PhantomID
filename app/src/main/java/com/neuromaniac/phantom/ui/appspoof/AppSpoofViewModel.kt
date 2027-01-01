@@ -52,6 +52,9 @@ class AppSpoofViewModel(
     private val _processSyncState = MutableStateFlow<ProcessSyncState>(ProcessSyncState.Checking)
     val processSyncState: StateFlow<ProcessSyncState> = _processSyncState
 
+    private val _bgRestricted = MutableStateFlow(false)
+    val bgRestricted: StateFlow<Boolean> = _bgRestricted
+
     val activeSlotId: StateFlow<String?> = appPreferences.activeSlotId(appId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -60,6 +63,7 @@ class AppSpoofViewModel(
             profileRepository.ensureAppProfile(appId)
             refreshSlots()
             refreshProcessSync()
+            refreshBackgroundRestricted()
         }
     }
 
@@ -265,16 +269,20 @@ class AppSpoofViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             try {
-                val current = profile.value ?: profileRepository.ensureAppProfile(appId)
-                profileRepository.applySlotIdentity(
-                    profile = current,
-                    rulesRaw = slot.rulesEncoded,
-                    valuesRaw = slot.valuesJson,
-                    model = slot.deviceModel,
-                    manufacturer = slot.deviceManufacturer,
+                val res = RootAppController.restoreSlot(
+                    packageName = appId,
+                    slotId = slot.slotId,
+                    currentActiveSlotId = activeSlotId.value,
                 )
-                val res = RootAppController.restoreSlot(appId, slot.slotId)
                 if (res.success) {
+                    val current = profile.value ?: profileRepository.ensureAppProfile(appId)
+                    profileRepository.applySlotIdentity(
+                        profile = current,
+                        rulesRaw = slot.rulesEncoded,
+                        valuesRaw = slot.valuesJson,
+                        model = slot.deviceModel,
+                        manufacturer = slot.deviceManufacturer,
+                    )
                     appPreferences.setActiveSlotId(appId, slot.slotId)
                     PhantomNotifier.postActionNotification(
                         context = context,
@@ -282,14 +290,58 @@ class AppSpoofViewModel(
                         appLabel = appInfo.name,
                         title = "Слот «${slot.title}»: ${appInfo.name}",
                         shortText = slot.modelLabel,
-                        detailText = "Восстановлены данные сессии и аппаратная личность (${slot.modelLabel}).",
-                        accentColor = 0xFF0EA5E9.toInt(),
+                        detailText = "Переключено на «${slot.title}» (${slot.modelLabel}).",
+                        accentColor = (slot.badgeColor ?: com.neuromaniac.phantom.data.SlotMetaCodec.pickBadgeColor(slot.slotId)),
                     )
                 }
+                refreshSlots()
                 refreshProcessSync()
                 onMessage(res.message)
             } catch (t: Throwable) {
                 onMessage("Ошибка: ${t.localizedMessage ?: "неизвестная ошибка"}")
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun backupSlot(slot: SessionSlotInfo, onMessage: (String) -> Unit) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val res = RootAppController.backupSlotToTar(
+                    packageName = appId,
+                    slot = slot,
+                    isActiveSlot = activeSlotId.value == slot.slotId,
+                )
+                refreshSlots()
+                onMessage(res.message)
+            } catch (t: Throwable) {
+                onMessage("Ошибка: ${t.localizedMessage ?: "неизвестная ошибка"}")
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun refreshBackgroundRestricted() {
+        viewModelScope.launch {
+            _bgRestricted.value = RootAppController.isBackgroundRestricted(appId)
+        }
+    }
+
+    fun toggleBackgroundRestricted(onMessage: (String) -> Unit) {
+        if (_isBusy.value) return
+        val target = !_bgRestricted.value
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val res = RootAppController.setBackgroundRestricted(appId, target)
+                if (res.success) {
+                    _bgRestricted.value = target
+                }
+                onMessage(res.message)
             } finally {
                 _isBusy.value = false
             }
@@ -528,6 +580,7 @@ class AppSpoofViewModel(
                         valuesJson = valuesJson,
                         deviceModel = current.customDeviceName,
                         deviceManufacturer = current.customDeviceManufacturer,
+                        moveOut = true,
                     )
                     if (!saveRes.success) {
                         onMessage("Не удалось сохранить текущий слот: ${saveRes.message}")
@@ -536,7 +589,11 @@ class AppSpoofViewModel(
                 }
                 profileRepository.regenerateAllStaticValues(current, activate = true)
                 appPreferences.setActiveSlotId(appId, null)
-                val cleanRes = RootAppController.reincarnateClean(appId)
+                val cleanRes = if (!saveCurrentTitle.isNullOrBlank()) {
+                    RootAppController.clearExternalMarkers(appId)
+                } else {
+                    RootAppController.reincarnateClean(appId)
+                }
                 refreshSlots()
                 if (cleanRes.success) {
                     val updated = profileRepository.observeForApp(appId).first().firstOrNull()
