@@ -55,6 +55,12 @@ class AppSpoofViewModel(
     private val _bgRestricted = MutableStateFlow(false)
     val bgRestricted: StateFlow<Boolean> = _bgRestricted
 
+    private val _currentAppHasData = MutableStateFlow(false)
+    val currentAppHasData: StateFlow<Boolean> = _currentAppHasData
+
+    private val _currentAppSizeBytes = MutableStateFlow(0L)
+    val currentAppSizeBytes: StateFlow<Long> = _currentAppSizeBytes
+
     val activeSlotId: StateFlow<String?> = appPreferences.activeSlotId(appId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -174,24 +180,37 @@ class AppSpoofViewModel(
 
     fun refreshSlots() {
         viewModelScope.launch {
-            _slots.value = RootAppController.listSlots(appId)
+            val activeId = appPreferences.activeSlotId(appId).first()
+            val snap = RootAppController.listSlotsSnapshot(appId, activeId)
+            _slots.value = snap.slots
+            _currentAppHasData.value = snap.currentAppHasData
+            _currentAppSizeBytes.value = snap.currentAppSizeBytes
         }
     }
 
     fun saveCurrentToSlot(title: String, onMessage: (String) -> Unit) {
         if (_isBusy.value) return
-        val cleanTitle = title.trim().ifBlank { "Аккаунт ${_slots.value.size + 1}" }
-        val slotId = "slot_${System.currentTimeMillis()}"
         viewModelScope.launch {
             _isBusy.value = true
             try {
                 val current = profile.value ?: profileRepository.ensureAppProfile(appId)
                 val (rulesEncoded, valuesJson) = profileRepository.exportSlotIdentityPair(current)
+                val curAndroidId = current.identifierValues["android_id"].orEmpty().trim()
+                val activeId = appPreferences.activeSlotId(appId).first()
+                val existing = _slots.value.firstOrNull { it.slotId == activeId }
+                    ?: curAndroidId.takeIf { it.isNotBlank() }?.let { aid ->
+                        _slots.value.firstOrNull { slot ->
+                            runCatching { org.json.JSONObject(slot.valuesJson).optString("android_id").trim() == aid }
+                                .getOrDefault(false)
+                        }
+                    }
+                val slotId = existing?.slotId ?: "slot_${System.currentTimeMillis()}"
+                val cleanTitle = title.trim().ifBlank { existing?.title ?: "Аккаунт ${_slots.value.size + 1}" }
                 val modelLabel = listOfNotNull(
                     current.customDeviceManufacturer ?: current.identifierValues["build_manufacturer"],
                     current.customDeviceName ?: current.identifierValues["build_model"],
                 ).joinToString(" ").ifBlank { "Устройство" }
-                val badgeColor = com.neuromaniac.phantom.data.SlotMetaCodec.pickDistinctBadgeColor(
+                val badgeColor = existing?.badgeColor ?: com.neuromaniac.phantom.data.SlotMetaCodec.pickDistinctBadgeColor(
                     existingColors = _slots.value.mapNotNull { it.badgeColor },
                     slotId = slotId,
                 )
@@ -210,7 +229,9 @@ class AppSpoofViewModel(
                     appPreferences.setActiveSlotId(appId, slotId)
                 }
                 refreshSlots()
-                onMessage(res.message)
+                onMessage(
+                    if (res.success && existing != null) "Обновлён существующий «$cleanTitle» (без дубля)" else res.message,
+                )
             } catch (t: Throwable) {
                 onMessage("Ошибка: ${t.localizedMessage ?: "неизвестная ошибка"}")
             } finally {
@@ -579,9 +600,168 @@ class AppSpoofViewModel(
                     forcedCarrier = identity.carrier,
                     forcedBundle = identity.bundle,
                 )
+                val activeId = appPreferences.activeSlotId(appId).first()
+                val activeSlot = _slots.value.firstOrNull { it.slotId == activeId }
+                if (activeSlot != null) {
+                    val updated = profileRepository.observeForApp(appId).first().firstOrNull() ?: current
+                    val (rulesEncoded, valuesJson) = profileRepository.exportSlotIdentityPair(updated)
+                    RootAppController.updateSlotIdentity(
+                        packageName = appId,
+                        slot = activeSlot,
+                        modelLabel = identity.modelLabel,
+                        rulesEncoded = rulesEncoded,
+                        valuesJson = valuesJson,
+                        deviceModel = identity.preset.model,
+                        deviceManufacturer = identity.preset.manufacturer,
+                    )
+                }
                 RootAppController.forceStop(appId)
+                refreshSlots()
                 refreshProcessSync()
-                onMessage("Применён образ: ${identity.modelLabel} · ${identity.carrier.shortLabel} (перезапусти приложение)")
+                onMessage("Образ обновлён: ${identity.modelLabel} · ${identity.carrier.shortLabel}")
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun rerollSlotIdentity(
+        slot: SessionSlotInfo,
+        identity: ProfileRepository.IdentityPreview,
+        onMessage: (String) -> Unit,
+    ) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val current = profile.value ?: profileRepository.ensureAppProfile(appId)
+                val rulesEncoded = profileRepository.exportSlotIdentityPair(current).first
+                val valuesJson = org.json.JSONObject(identity.bundle as Map<*, *>).toString()
+                val res = RootAppController.updateSlotIdentity(
+                    packageName = appId,
+                    slot = slot,
+                    modelLabel = identity.modelLabel,
+                    rulesEncoded = rulesEncoded,
+                    valuesJson = valuesJson,
+                    deviceModel = identity.preset.model,
+                    deviceManufacturer = identity.preset.manufacturer,
+                )
+                if (res.success && appPreferences.activeSlotId(appId).first() == slot.slotId) {
+                    profileRepository.applySlotIdentity(
+                        profile = current,
+                        rulesRaw = rulesEncoded,
+                        valuesRaw = valuesJson,
+                        model = identity.preset.model,
+                        manufacturer = identity.preset.manufacturer,
+                    )
+                    RootAppController.forceStop(appId)
+                }
+                refreshSlots()
+                refreshProcessSync()
+                onMessage(res.message)
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun createNewAccountSlot(
+        context: Context,
+        title: String,
+        identity: ProfileRepository.IdentityPreview,
+        saveUnsavedCurrent: Boolean,
+        onMessage: (String) -> Unit,
+    ) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val current = profile.value ?: profileRepository.ensureAppProfile(appId)
+                var outgoingActiveId = appPreferences.activeSlotId(appId).first()
+                val existingColors = _slots.value.mapNotNull { it.badgeColor }.toMutableList()
+
+                if (outgoingActiveId == null && saveUnsavedCurrent && _currentAppHasData.value) {
+                    val savedId = "slot_${System.currentTimeMillis()}"
+                    val savedColor = com.neuromaniac.phantom.data.SlotMetaCodec.pickDistinctBadgeColor(existingColors, savedId)
+                    existingColors += savedColor
+                    val (curRules, curValues) = profileRepository.exportSlotIdentityPair(current)
+                    val curModel = listOfNotNull(
+                        current.customDeviceManufacturer ?: current.identifierValues["build_manufacturer"],
+                        current.customDeviceName ?: current.identifierValues["build_model"],
+                    ).joinToString(" ").ifBlank { "Устройство" }
+                    val saveRes = RootAppController.createCleanFastSlot(
+                        packageName = appId,
+                        slotId = savedId,
+                        title = "Старый аккаунт",
+                        modelLabel = curModel,
+                        rulesEncoded = curRules,
+                        valuesJson = curValues,
+                        deviceModel = current.customDeviceName,
+                        deviceManufacturer = current.customDeviceManufacturer,
+                        badgeColor = savedColor,
+                    )
+                    if (!saveRes.success) {
+                        onMessage("Не удалось сохранить текущий аккаунт: ${saveRes.message}")
+                        return@launch
+                    }
+                    outgoingActiveId = savedId
+                }
+
+                val newSlotId = "slot_${System.currentTimeMillis() + 1}"
+                val newColor = com.neuromaniac.phantom.data.SlotMetaCodec.pickDistinctBadgeColor(existingColors, newSlotId)
+                val cleanTitle = title.trim().ifBlank { "${identity.carrier.countryName} · ${identity.preset.model}" }
+                val rulesEncoded = profileRepository.exportSlotIdentityPair(current).first
+                val valuesJson = org.json.JSONObject(identity.bundle as Map<*, *>).toString()
+
+                val createRes = RootAppController.createCleanFastSlot(
+                    packageName = appId,
+                    slotId = newSlotId,
+                    title = cleanTitle,
+                    modelLabel = identity.modelLabel,
+                    rulesEncoded = rulesEncoded,
+                    valuesJson = valuesJson,
+                    deviceModel = identity.preset.model,
+                    deviceManufacturer = identity.preset.manufacturer,
+                    badgeColor = newColor,
+                )
+                if (!createRes.success) {
+                    onMessage(createRes.message)
+                    return@launch
+                }
+
+                val swapRes = RootAppController.restoreSlot(
+                    packageName = appId,
+                    slotId = newSlotId,
+                    currentActiveSlotId = outgoingActiveId,
+                )
+                if (!swapRes.success) {
+                    RootAppController.deleteSlot(appId, newSlotId)
+                    onMessage("Ошибка активации нового аккаунта: ${swapRes.message}")
+                    return@launch
+                }
+                RootAppController.clearExternalMarkers(appId)
+                profileRepository.regenerateAllStaticValues(
+                    profile = current,
+                    activate = true,
+                    forcedPreset = identity.preset,
+                    forcedCarrier = identity.carrier,
+                    forcedBundle = identity.bundle,
+                )
+                appPreferences.setActiveSlotId(appId, newSlotId)
+                refreshSlots()
+                refreshProcessSync()
+                PhantomNotifier.postActionNotification(
+                    context = context,
+                    packageName = appId,
+                    appLabel = appInfo.name,
+                    title = "Активен новый аккаунт: $cleanTitle",
+                    shortText = "${identity.modelLabel} • ${identity.carrier.shortLabel}",
+                    detailText = "Создан чистый аккаунт «$cleanTitle» (${identity.modelLabel}, ${identity.carrier.shortLabel}). Открой ${appInfo.name}.",
+                    accentColor = newColor,
+                )
+                onMessage("«$cleanTitle» создан и активен — нажми «Открыть»")
+            } catch (t: Throwable) {
+                onMessage("Ошибка: ${t.localizedMessage ?: "неизвестная ошибка"}")
             } finally {
                 _isBusy.value = false
             }

@@ -23,11 +23,11 @@
 
 | Asset | Notes |
 | --- | --- |
-| [`PhantomID.apk`](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) | Signed release APK (`v1.5.0`, CI verified) |
+| [`PhantomID.apk`](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) | Signed release APK (`v1.6.0`, CI verified) |
 
 > **Signing certificate SHA-256:** `B9:8B:CA:C7:0D:05:E9:82:2A:70:6C:52:35:C6:1B:3E:19:CF:38:98:CA:65:04:CD:55:6D:4B:F3:08:5E:A1:03` (`CN=Neuromaniac AI`)
 
-1. Download **`PhantomID.apk`** (`v1.5.0`) from [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) and install it.
+1. Download **`PhantomID.apk`** (`v1.6.0`) from [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) and install it.
 2. Enable **PhantomID** in **LSPosed** and select only the target apps you want to profile.
 3. Configure a preset or custom profile, pin a **color-badged shortcut** (profile or session slot) to your home screen, and force-stop the target app.
 
@@ -39,7 +39,7 @@
 | **Native (`libphantom_native.so`)** | 100% open-source C ELF PLT/GOT hooks for `__system_property_*`, `open`/`openat`/`fopen` virtualization (`/proc/cpuinfo`, `/proc/meminfo`, `/proc/version`, `/sys/devices/soc0/serial_number`), `uname()`, `ioctl(SIOCGIFHWADDR)`, `popen("getprop ...")`, and `AMediaDrm_getProperty*` |
 | **DRM** | `MediaDrm` `deviceUniqueId` and `version` overrides without altering `securityLevel` |
 | **Telephony, VPN & eSIM** | `TelephonyManager`, `ServiceState`, `SubscriptionInfo`, `WifiInfo`, MACs, `hide_vpn` (`TRANSPORT_VPN` / `NET_CAPABILITY_NOT_VPN` / `tun`/`ppp`), `spoof_locale_country`, `hide_wifi_scans`, `spoof_gps_carrier`, `FEATURE_TELEPHONY_EUICC`, `EuiccManager` |
-| **Instant Slots & Identity Roller** | Zero-repack, zero-extra-RAM **same-FS O(1) `mv` session slots** in `user 0` via global mount namespace (`su -M` / `nsenter` fallback), **interactive Identity Roller** (pick country or random, live preview, reroll endlessly, apply with or without clearing app data), distinct **color-badged home-screen slot shortcuts**, on-demand SHA-256 `tar` backups, opt-in `standby-bucket=restricted`, **Profile Audit (`0–100`)**, and **opt-in Pre-Launch Guard (OFF by default)** |
+| **Accounts & Identity Roller** | Zero-repack, zero-extra-RAM **same-FS O(1) `mv` account switching** in `user 0` via global mount namespace (`su -M` / `nsenter` fallback), **1-button "+ Новый аккаунт"** with country picker, live preview & reroll, auto-save on switch, clean-slot switching (never fails on empty slots), deduplicated saves, distinct **color-badged home-screen shortcuts**, on-demand SHA-256 `tar` backups, opt-in `standby-bucket=restricted`, **Profile Audit (`0–100`)**, and **opt-in Pre-Launch Guard (OFF by default)** |
 | **Isolation & Diagnostics** | Per-app storage sandbox, WebView Shield, sensors, timezone, and live **Channel Diagnostics** with one-tap report copy |
 
 ## 🛠️ Build from Source
@@ -60,12 +60,16 @@ clang --target=aarch64-linux-android31 -shared -fPIC -O2 -Wall \
 
 ## 🇷🇺 Русский
 
-**PhantomID** — **100% открытый GPL-3.0** модуль **LSPosed (`libxposed` API 102)** без закрытых бинарных ядер: нативный C-движок перехвата ELF PLT/GOT (`libphantom_native.so`, выравнивание 16 KB), песочница хранилища, изоляция WebView и мгновенные мультислоты аккаунтов с **подбором страны/рандома** и **цветными ярлыками на рабочем столе** (без перепаковки APK и без лишних профилей/RAM).
+**PhantomID** — **100% открытый GPL-3.0** модуль **LSPosed (`libxposed` API 102)** без закрытых бинарных ядер: нативный C-движок перехвата ELF PLT/GOT (`libphantom_native.so`, выравнивание 16 KB), песочница хранилища, изоляция WebView и простые **мультиаккаунты с подбором страны/рандома** и **цветными ярлыками на рабочем столе** (без перепаковки APK и без лишних профилей/RAM).
+
+### Что нового в `v1.6.0`
+- **Простой и понятный экран «Аккаунты»** — одна главная кнопка **`+ Новый аккаунт`** (сразу выбираешь страну, крутишь **`Ещё`**, видишь превью и создаёшь карточку, которая сразу становится **`Активен`**). Кнопка «Сохранить текущий вход» появляется только когда в приложении есть несохранённые данные без привязанного аккаунта.
+- **Никаких дублей и ошибок «Данные слота отсутствуют»** — повторное сохранение обновляет существующий аккаунт (по `activeSlotId`/`android_id`); пустые `ЧИСТЫЙ` слоты переключаются штатно (без `exit 43`); размер активного аккаунта считается напрямую из живой папки `/data/user/0/<pkg>`.
+- **Компактные карточки** — `▶ Открыть` (если активен) / `⇄ Переключиться` (автосохранение прошлого аккаунта в ~50 мс) и чистый ряд `Ярлык` · `Имя` · `Ещё` (смена образа по стране, бэкап `.tar`, перезапись, удаление).
 
 ### Что нового в `v1.5.0`
-- **Интерактивный подбор образа («+ Новый образ»)** — выбор страны (`Любая` / `RU` / `BY` / `KZ` / `US` / `DE` / `GB`), мгновенное превью полной согласованной связки (**модель + оператор + таймзона + Android ID + IMEI**), кнопка **`Ещё раз`** для перекрутки до нужного варианта без сброса данных, и применение в 1 тап (**«Сохранить текущий → Применить»**, **«Только сменить ID»** или **«Сбросить без сохр.»**).
-- **Уникальные цвета бейджей слотов** — новые слоты автоматически получают неповторяющиеся цвета (`pickDistinctBadgeColor`).
-- **Подсказка при дубле Android ID** — если 2+ слота сохранены с одинаковым `android_id`, экран слотов аккуратно подскажет использовать «+ Новый образ».
+- **Интерактивный подбор образа** — выбор страны (`Любая` / `RU` / `BY` / `KZ` / `US` / `DE` / `GB`), живое превью (**модель + оператор + таймзона + Android ID**), кнопка **`Ещё`**.
+- **Уникальные цвета бейджей слотов** (`pickDistinctBadgeColor`).
 
 ### Что нового в `v1.4.1`
 - **Фикс mount namespace на KernelSU/Magisk/APatch** — `RootAppController.execSu` теперь автоматически работает в глобальном пространстве монтирования PID 1 (`su -M -c`, с фоллбэком на `nsenter -t 1 -m`), чтобы `/data/user/0/.phantom_slots` и `/data/user/0/<pkg>` гарантированно были видны и переносились в реальной ФС.

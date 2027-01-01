@@ -115,6 +115,7 @@ class SlotMetaCodecTest {
 
         assertEquals(SlotMetaCodec.STORAGE_TAR, SlotMetaCodec.normalizeStorageMode("unknown"))
         assertEquals(SlotMetaCodec.STORAGE_FAST, SlotMetaCodec.normalizeStorageMode("FAST"))
+        assertEquals(SlotMetaCodec.STORAGE_CLEAN, SlotMetaCodec.normalizeStorageMode("clean"))
         assertEquals(SlotMetaCodec.STORAGE_MISSING, SlotMetaCodec.normalizeStorageMode("missing"))
         assertEquals(
             SlotMetaCodec.pickBadgeColor("slot_abc"),

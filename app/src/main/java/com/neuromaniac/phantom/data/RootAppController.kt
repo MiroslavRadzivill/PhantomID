@@ -23,6 +23,12 @@ data class SessionSlotInfo(
     val badgeColor: Int? = null,
 )
 
+data class SlotsSnapshot(
+    val slots: List<SessionSlotInfo>,
+    val currentAppHasData: Boolean,
+    val currentAppSizeBytes: Long,
+)
+
 object RootAppController {
     private const val SLOTS_ROOT = "/data/adb/phantom_slots"
     private const val FAST_SLOTS_ROOT = "/data/user/0/.phantom_slots"
@@ -67,12 +73,37 @@ object RootAppController {
     suspend fun getSlot(packageName: String, slotId: String): SessionSlotInfo? =
         listSlots(packageName).firstOrNull { it.slotId == slotId }
 
-    suspend fun listSlots(packageName: String): List<SessionSlotInfo> = withContext(Dispatchers.IO) {
-        if (!SlotMetaCodec.isValidPackageName(packageName)) return@withContext emptyList()
+    suspend fun listSlots(packageName: String): List<SessionSlotInfo> =
+        listSlotsSnapshot(packageName, activeSlotId = null).slots
+
+    suspend fun listSlotsSnapshot(packageName: String, activeSlotId: String?): SlotsSnapshot = withContext(Dispatchers.IO) {
+        if (!SlotMetaCodec.isValidPackageName(packageName)) {
+            return@withContext SlotsSnapshot(emptyList(), currentAppHasData = false, currentAppSizeBytes = 0L)
+        }
         val pkgDir = "$SLOTS_ROOT/$packageName"
         val fastPkgDir = "$FAST_SLOTS_ROOT/$packageName"
+        val dataDir = "/data/user/0/$packageName"
+        val safeActive = activeSlotId?.takeIf { SlotMetaCodec.isValidSlotId(it) }.orEmpty()
         val d = '$'
         val script = """
+            APP_HAS_DATA=0
+            APP_SZ=0
+            if [ -d "$dataDir" ]; then
+              APP_KB=0
+              for item in "$dataDir"/* "$dataDir"/.[!.]* "$dataDir"/..?*; do
+                [ -e "${d}item" ] || [ -L "${d}item" ] || continue
+                BASE=${d}(basename "${d}item")
+                case "${d}BASE" in lib|cache|code_cache) continue;; esac
+                APP_HAS_DATA=1
+                ITEM_KB=${d}(du -sk "${d}item" 2>/dev/null | cut -f1)
+                case "${d}ITEM_KB" in ''|*[!0-9]*) ;; *) APP_KB=${d}((APP_KB + ITEM_KB));; esac
+              done
+              APP_SZ=${d}((APP_KB * 1024))
+            fi
+            echo "___APP_STATE___"
+            echo "${d}APP_HAS_DATA"
+            echo "${d}APP_SZ"
+            echo "___APP_END___"
             if [ ! -d "$pkgDir" ]; then exit 0; fi
             for dir in "$pkgDir"/*; do
               [ -d "${d}dir" ] || continue
@@ -81,23 +112,49 @@ object RootAppController {
               if [ -f "${d}dir/meta.json" ]; then
                 HAS_TAR=0
                 [ -f "${d}dir/data.tar" ] && HAS_TAR=1
-                HAS_FAST=0
-                [ -d "$fastPkgDir/${d}BASE/live" ] && HAS_FAST=1
-                MODE="missing"
-                if [ "${d}HAS_FAST" = "1" ] && [ "${d}HAS_TAR" = "1" ]; then
-                  MODE="hybrid"
-                elif [ "${d}HAS_FAST" = "1" ]; then
-                  MODE="fast"
-                elif [ "${d}HAS_TAR" = "1" ]; then
-                  MODE="tar"
+                HAS_FAST_DIR=0
+                LIVE_HAS_DATA=0
+                if [ -d "$fastPkgDir/${d}BASE/live" ]; then
+                  HAS_FAST_DIR=1
+                  FIRST=${d}(ls -A "$fastPkgDir/${d}BASE/live" 2>/dev/null | head -n 1 || true)
+                  [ -n "${d}FIRST" ] && LIVE_HAS_DATA=1
                 fi
-                if [ "${d}HAS_TAR" = "1" ]; then
-                  SZ=${d}(stat -c '%s' "${d}dir/data.tar" 2>/dev/null || echo 0)
-                elif [ "${d}HAS_FAST" = "1" ]; then
-                  KB=${d}(du -sk "$fastPkgDir/${d}BASE/live" 2>/dev/null | cut -f1)
-                  case "${d}KB" in ''|*[!0-9]*) SZ=0;; *) SZ=${d}((KB * 1024));; esac
+                if [ -n "$safeActive" ] && [ "${d}BASE" = "$safeActive" ]; then
+                  if [ "${d}HAS_TAR" = "1" ] && [ "${d}APP_HAS_DATA" = "1" ]; then
+                    MODE="hybrid"
+                    SZ="${d}APP_SZ"
+                  elif [ "${d}APP_HAS_DATA" = "1" ]; then
+                    MODE="fast"
+                    SZ="${d}APP_SZ"
+                  elif [ "${d}HAS_TAR" = "1" ]; then
+                    MODE="tar"
+                    SZ=${d}(stat -c '%s' "${d}dir/data.tar" 2>/dev/null || echo 0)
+                  elif [ "${d}HAS_FAST_DIR" = "1" ]; then
+                    MODE="clean"
+                    SZ=0
+                  else
+                    MODE="missing"
+                    SZ=0
+                  fi
                 else
-                  SZ=0
+                  if [ "${d}LIVE_HAS_DATA" = "1" ] && [ "${d}HAS_TAR" = "1" ]; then
+                    MODE="hybrid"
+                    KB=${d}(du -sk "$fastPkgDir/${d}BASE/live" 2>/dev/null | cut -f1)
+                    case "${d}KB" in ''|*[!0-9]*) SZ=0;; *) SZ=${d}((KB * 1024));; esac
+                  elif [ "${d}LIVE_HAS_DATA" = "1" ]; then
+                    MODE="fast"
+                    KB=${d}(du -sk "$fastPkgDir/${d}BASE/live" 2>/dev/null | cut -f1)
+                    case "${d}KB" in ''|*[!0-9]*) SZ=0;; *) SZ=${d}((KB * 1024));; esac
+                  elif [ "${d}HAS_TAR" = "1" ]; then
+                    MODE="tar"
+                    SZ=${d}(stat -c '%s' "${d}dir/data.tar" 2>/dev/null || echo 0)
+                  elif [ "${d}HAS_FAST_DIR" = "1" ]; then
+                    MODE="clean"
+                    SZ=0
+                  else
+                    MODE="missing"
+                    SZ=0
+                  fi
                 fi
                 echo "___SLOT_BEGIN___"
                 echo "${d}SZ"
@@ -109,7 +166,19 @@ object RootAppController {
             done
         """.trimIndent()
         val res = execSu(script)
-        if (res.exitCode != 0 || res.stdout.isBlank()) return@withContext emptyList()
+        if (res.exitCode != 0 || res.stdout.isBlank()) {
+            return@withContext SlotsSnapshot(emptyList(), currentAppHasData = false, currentAppSizeBytes = 0L)
+        }
+
+        var currentHasData = false
+        var currentSizeBytes = 0L
+        val appStart = res.stdout.indexOf("___APP_STATE___")
+        val appEnd = res.stdout.indexOf("___APP_END___")
+        if (appStart >= 0 && appEnd > appStart) {
+            val appLines = res.stdout.substring(appStart + "___APP_STATE___".length, appEnd).trim().split('\n')
+            currentHasData = appLines.getOrNull(0)?.trim() == "1"
+            currentSizeBytes = appLines.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L
+        }
 
         val out = mutableListOf<SessionSlotInfo>()
         val blocks = res.stdout.split("___SLOT_BEGIN___")
@@ -125,7 +194,58 @@ object RootAppController {
                 out += parsed.copy(storageMode = diskMode)
             }
         }
-        out.sortedByDescending { it.savedAtMs }
+        SlotsSnapshot(
+            slots = out.sortedByDescending { it.savedAtMs },
+            currentAppHasData = currentHasData,
+            currentAppSizeBytes = currentSizeBytes,
+        )
+    }
+
+    suspend fun createCleanFastSlot(
+        packageName: String,
+        slotId: String,
+        title: String,
+        modelLabel: String,
+        rulesEncoded: String,
+        valuesJson: String,
+        deviceModel: String?,
+        deviceManufacturer: String?,
+        badgeColor: Int,
+    ): RootActionResult = withContext(Dispatchers.IO) {
+        if (!SlotMetaCodec.isValidPackageName(packageName) || !SlotMetaCodec.isValidSlotId(slotId)) {
+            return@withContext RootActionResult(false, "Некорректные параметры аккаунта")
+        }
+        val metaJson = SlotMetaCodec.encode(
+            slotId = slotId,
+            title = title,
+            modelLabel = modelLabel,
+            savedAtMs = System.currentTimeMillis(),
+            rulesEncoded = rulesEncoded,
+            valuesJson = valuesJson,
+            deviceModel = deviceModel,
+            deviceManufacturer = deviceManufacturer,
+            storageMode = SlotMetaCodec.STORAGE_CLEAN,
+            badgeColor = badgeColor,
+        )
+        val metaB64 = android.util.Base64.encodeToString(metaJson.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        val pkgDir = "$SLOTS_ROOT/$packageName"
+        val slotDir = "$pkgDir/$slotId"
+        val fastPkgDir = "$FAST_SLOTS_ROOT/$packageName"
+        val fastLiveDir = "$fastPkgDir/$slotId/live"
+        val script = """
+            set -e
+            mkdir -p "$slotDir" "$FAST_SLOTS_ROOT" "$fastPkgDir" "$fastLiveDir"
+            chmod 700 "$SLOTS_ROOT" "$pkgDir" "$slotDir" "$FAST_SLOTS_ROOT" "$fastPkgDir" "$fastPkgDir/$slotId" "$fastLiveDir" 2>/dev/null || true
+            echo "$metaB64" | base64 -d > "$slotDir/meta.json.tmp"
+            chmod 600 "$slotDir/meta.json.tmp" 2>/dev/null || true
+            mv -f "$slotDir/meta.json.tmp" "$slotDir/meta.json"
+        """.trimIndent()
+        val res = execSu(script)
+        if (res.exitCode == 0) {
+            RootActionResult(true, "Аккаунт «$title» создан")
+        } else {
+            RootActionResult(false, "Не удалось создать аккаунт: ${res.detail}")
+        }
     }
 
     suspend fun saveSlot(
@@ -426,7 +546,9 @@ object RootAppController {
             set -e
             [ -d "$targetLive" ] || exit 43
             HAS_DATA=${d}(ls -A "$targetLive" 2>/dev/null | head -n 1 || true)
-            [ -n "${d}HAS_DATA" ] || exit 43
+            if [ -z "${d}HAS_DATA" ] && [ -f "$slotDir/data.tar" ]; then
+              exit 43
+            fi
             [ -d "$dataDir" ] || { echo "Папка данных приложения не найдена" >&2; exit 1; }
             DEV_DATA=${d}(stat -c '%d' "$dataDir" 2>/dev/null || echo "")
             DEV_FAST=${d}(stat -c '%d' "$fastPkgDir" 2>/dev/null || echo "")
@@ -491,10 +613,15 @@ object RootAppController {
               fi
             fi
             rm -rf "${d}SAVE_PREV"
+            if [ -z "${d}FIRST_MOVED" ]; then echo "SWAPPED_CLEAN"; else echo "SWAPPED_FAST"; fi
         """.trimIndent()
         val fastRes = execSu(fastSwapScript)
         if (fastRes.exitCode == 0) {
-            return@withContext RootActionResult(true, "Мгновенный вход в слот (FAST • 0 МБ лишней RAM)")
+            val isClean = fastRes.stdout.contains("SWAPPED_CLEAN")
+            return@withContext RootActionResult(
+                true,
+                if (isClean) "Активирован чистый аккаунт — открой приложение" else "Переключено мгновенно (FAST)",
+            )
         }
         if (fastRes.exitCode != 43) {
             return@withContext RootActionResult(false, "Ошибка переключения слота: ${fastRes.detail}")
@@ -623,6 +750,42 @@ object RootAppController {
                 RootActionResult(false, "Не удалось переименовать: ${res.detail}")
             }
         }
+
+    suspend fun updateSlotIdentity(
+        packageName: String,
+        slot: SessionSlotInfo,
+        modelLabel: String,
+        rulesEncoded: String,
+        valuesJson: String,
+        deviceModel: String?,
+        deviceManufacturer: String?,
+    ): RootActionResult = withContext(Dispatchers.IO) {
+        if (!SlotMetaCodec.isValidPackageName(packageName) || !SlotMetaCodec.isValidSlotId(slot.slotId)) {
+            return@withContext RootActionResult(false, "Некорректный слот")
+        }
+        val metaJson = SlotMetaCodec.encode(
+            slotId = slot.slotId,
+            title = slot.title,
+            modelLabel = modelLabel,
+            savedAtMs = System.currentTimeMillis(),
+            rulesEncoded = rulesEncoded,
+            valuesJson = valuesJson,
+            deviceModel = deviceModel,
+            deviceManufacturer = deviceManufacturer,
+            storageMode = slot.storageMode,
+            badgeColor = slot.badgeColor,
+        )
+        val metaB64 = android.util.Base64.encodeToString(metaJson.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        val slotDir = "$SLOTS_ROOT/$packageName/${slot.slotId}"
+        val res = execSu(
+            "set -e; [ -d \"$slotDir\" ]; echo \"$metaB64\" | base64 -d > \"$slotDir/meta.json.tmp\"; chmod 600 \"$slotDir/meta.json.tmp\" 2>/dev/null || true; mv -f \"$slotDir/meta.json.tmp\" \"$slotDir/meta.json\"",
+        )
+        if (res.exitCode == 0) {
+            RootActionResult(true, "Образ «${slot.title}» обновлён ($modelLabel)")
+        } else {
+            RootActionResult(false, "Не удалось обновить образ: ${res.detail}")
+        }
+    }
 
     suspend fun isBackgroundRestricted(packageName: String): Boolean = withContext(Dispatchers.IO) {
         if (!SlotMetaCodec.isValidPackageName(packageName)) return@withContext false

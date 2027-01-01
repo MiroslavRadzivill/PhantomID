@@ -23,15 +23,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +86,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private fun suggestTitle(identity: ProfileRepository.IdentityPreview): String =
+    "${identity.carrier.countryName} · ${identity.preset.model}"
+
 @Composable
 fun SlotsScreen(
     appId: String,
@@ -107,19 +112,25 @@ fun SlotsScreen(
         },
     )
 
-    val profile by viewModel.profile.collectAsState()
     val slots by viewModel.slots.collectAsState()
     val activeSlotId by viewModel.activeSlotId.collectAsState()
     val isBusy by viewModel.isBusy.collectAsState()
     val bgRestricted by viewModel.bgRestricted.collectAsState()
+    val currentAppHasData by viewModel.currentAppHasData.collectAsState()
+    val currentAppSizeBytes by viewModel.currentAppSizeBytes.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    var newSlotName by remember { mutableStateOf("Аккаунт 1") }
-    var saveBeforeNewName by remember { mutableStateOf("Аккаунт 1") }
-    var showNewAccountDialog by remember { mutableStateOf(false) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var rerollTargetSlot by remember { mutableStateOf<SessionSlotInfo?>(null) }
     var selectedCountryCode by remember { mutableStateOf<String?>(null) }
     var previewIdentity by remember { mutableStateOf<ProfileRepository.IdentityPreview?>(null) }
+    var newAccountTitle by remember { mutableStateOf("") }
+    var saveUnsavedCurrent by remember { mutableStateOf(true) }
+
+    var showSaveCurrentDialog by remember { mutableStateOf(false) }
+    var saveCurrentTitle by remember { mutableStateOf("Основной") }
+    var moreTarget by remember { mutableStateOf<SessionSlotInfo?>(null) }
     var renameTarget by remember { mutableStateOf<SessionSlotInfo?>(null) }
     var renameText by remember { mutableStateOf("") }
     var overwriteTarget by remember { mutableStateOf<SessionSlotInfo?>(null) }
@@ -129,32 +140,52 @@ fun SlotsScreen(
         viewModel.refreshSlots()
         viewModel.refreshBackgroundRestricted()
     }
-    LaunchedEffect(slots.size) {
-        val nextName = "Аккаунт ${slots.size + 1}"
-        if (newSlotName.startsWith("Аккаунт ")) newSlotName = nextName
-        if (saveBeforeNewName.startsWith("Аккаунт ")) saveBeforeNewName = nextName
-    }
+
+    val activeSlot = slots.firstOrNull { it.slotId == activeSlotId }
 
     fun notify(msg: String) {
         scope.launch { snackbarHostState.showSnackbar(msg) }
     }
 
-    val activeSlot = slots.firstOrNull { it.slotId == activeSlotId }
+    fun openRollerForNew() {
+        val rolled = viewModel.rollIdentity(selectedCountryCode)
+        previewIdentity = rolled
+        newAccountTitle = suggestTitle(rolled)
+        saveUnsavedCurrent = true
+        rerollTargetSlot = null
+        showCreateDialog = true
+    }
 
-    // Safe "New clean account" dialog
-    if (showNewAccountDialog) {
+    fun openRollerForSlot(slot: SessionSlotInfo) {
+        val rolled = viewModel.rollIdentity(selectedCountryCode)
+        previewIdentity = rolled
+        rerollTargetSlot = slot
+        showCreateDialog = true
+    }
+
+    // Unified Identity Roller dialog (for "+ Новый аккаунт" AND per-card "Сменить образ")
+    if (showCreateDialog) {
+        val targetSlot = rerollTargetSlot
         val currentPreview = previewIdentity ?: viewModel.rollIdentity(selectedCountryCode).also {
             previewIdentity = it
+            if (targetSlot == null && newAccountTitle.isBlank()) {
+                newAccountTitle = suggestTitle(it)
+            }
         }
         val countries = remember { CarrierProfiles.countries() }
+        val needsUnsavedChoice = targetSlot == null && activeSlot == null && currentAppHasData
+
         OverlayDialog(
             show = true,
-            onDismissRequest = { showNewAccountDialog = false },
-            title = "Подбор нового образа",
+            onDismissRequest = {
+                showCreateDialog = false
+                rerollTargetSlot = null
+            },
+            title = if (targetSlot == null) "Новый аккаунт" else "Новый образ: ${targetSlot.title}",
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Выбери страну или крути рандом — модель, оператор, таймзона и ID подберутся согласованно:",
+                    text = "Выбери страну или крути рандом — устройство, оператор, таймзона и ID подберутся сразу:",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -164,42 +195,28 @@ fun SlotsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     item {
-                        val selected = selectedCountryCode == null
-                        Surface(
-                            color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(10.dp),
+                        CountryChip(
+                            label = "🎲 Любая",
+                            selected = selectedCountryCode == null,
                             onClick = {
                                 selectedCountryCode = null
-                                previewIdentity = viewModel.rollIdentity(null)
+                                val rolled = viewModel.rollIdentity(null)
+                                previewIdentity = rolled
+                                if (targetSlot == null) newAccountTitle = suggestTitle(rolled)
                             },
-                        ) {
-                            Text(
-                                text = "🎲 Любая",
-                                color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                                style = MiuixTheme.textStyles.footnote2,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                        }
+                        )
                     }
                     items(countries, key = { it.code }) { country ->
-                        val selected = selectedCountryCode == country.code
-                        Surface(
-                            color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(10.dp),
+                        CountryChip(
+                            label = "${country.flag} ${country.code}",
+                            selected = selectedCountryCode == country.code,
                             onClick = {
                                 selectedCountryCode = country.code
-                                previewIdentity = viewModel.rollIdentity(country.code)
+                                val rolled = viewModel.rollIdentity(country.code)
+                                previewIdentity = rolled
+                                if (targetSlot == null) newAccountTitle = suggestTitle(rolled)
                             },
-                        ) {
-                            Text(
-                                text = "${country.flag} ${country.code}",
-                                color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                                style = MiuixTheme.textStyles.footnote2,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                        }
+                        )
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -209,124 +226,233 @@ fun SlotsScreen(
                     border = BorderStroke(1.dp, MiuixTheme.colorScheme.primary.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = currentPreview.modelLabel,
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${currentPreview.carrier.shortLabel} • ${currentPreview.timezone}",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "ID: ${currentPreview.androidIdShort}… • Android ${currentPreview.preset.androidVersion}",
+                                style = MiuixTheme.textStyles.footnote2,
+                                fontFamily = FontFamily.Monospace,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            color = MiuixTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            onClick = {
+                                val rolled = viewModel.rollIdentity(selectedCountryCode)
+                                previewIdentity = rolled
+                                if (targetSlot == null) newAccountTitle = suggestTitle(rolled)
+                            },
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = currentPreview.modelLabel,
-                                    style = MiuixTheme.textStyles.body2,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "${currentPreview.carrier.shortLabel} • ${currentPreview.timezone}",
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = "ID: ${currentPreview.androidIdShort}… • IMEI: ${currentPreview.imeiShort}… • Android ${currentPreview.preset.androidVersion}",
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Surface(
-                                color = MiuixTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(10.dp),
-                                onClick = { previewIdentity = viewModel.rollIdentity(selectedCountryCode) },
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Shuffle,
-                                        contentDescription = "Ещё раз",
-                                        tint = MiuixTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "Ещё",
-                                        style = MiuixTheme.textStyles.footnote2,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MiuixTheme.colorScheme.onSecondaryContainer,
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Filled.Shuffle,
+                                    contentDescription = "Ещё",
+                                    tint = MiuixTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Ещё",
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MiuixTheme.colorScheme.onSecondaryContainer,
+                                )
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "Сохранить текущий аккаунт в слот перед сбросом:",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.height(6.dp))
-                TextField(
-                    value = saveBeforeNewName,
-                    onValueChange = { saveBeforeNewName = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
+
+                if (targetSlot == null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Название аккаунта:",
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    TextField(
+                        value = newAccountTitle,
+                        onValueChange = { newAccountTitle = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (needsUnsavedChoice) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Сохранить текущие данные (${formatBytes(currentAppSizeBytes)}) перед созданием",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Switch(
+                                checked = saveUnsavedCurrent,
+                                onCheckedChange = { saveUnsavedCurrent = it },
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = {
-                        val name = saveBeforeNewName.ifBlank { "Аккаунт ${slots.size + 1}" }
                         val chosen = currentPreview
-                        showNewAccountDialog = false
-                        viewModel.startNewCleanAccount(context, name, ::notify, chosenIdentity = chosen)
+                        showCreateDialog = false
+                        rerollTargetSlot = null
+                        if (targetSlot == null) {
+                            viewModel.createNewAccountSlot(
+                                context = context,
+                                title = newAccountTitle,
+                                identity = chosen,
+                                saveUnsavedCurrent = saveUnsavedCurrent,
+                                onMessage = ::notify,
+                            )
+                        } else {
+                            viewModel.rerollSlotIdentity(targetSlot, chosen, ::notify)
+                        }
                     },
                     enabled = !isBusy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Сохранить текущий → Применить")
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    SlotActionButton(
-                        icon = Icons.Filled.Shuffle,
-                        label = "Только сменить ID",
-                        tint = MiuixTheme.colorScheme.primary,
-                        enabled = !isBusy,
-                        modifier = Modifier.weight(1.2f),
-                        onClick = {
-                            val chosen = currentPreview
-                            showNewAccountDialog = false
-                            viewModel.applyIdentityToCurrent(chosen, ::notify)
-                        },
-                    )
-                    SlotActionButton(
-                        icon = Icons.Filled.Delete,
-                        label = "Сброс без сохр.",
-                        tint = MiuixTheme.colorScheme.error,
-                        enabled = !isBusy,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            val chosen = currentPreview
-                            showNewAccountDialog = false
-                            viewModel.startNewCleanAccount(context, null, ::notify, chosenIdentity = chosen)
-                        },
-                    )
+                    Text(if (targetSlot == null) "Создать и активировать" else "Применить этот образ")
                 }
                 Spacer(Modifier.height(4.dp))
                 TextButton(
                     text = "Отмена",
-                    onClick = { showNewAccountDialog = false },
+                    onClick = {
+                        showCreateDialog = false
+                        rerollTargetSlot = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    if (showSaveCurrentDialog) {
+        OverlayDialog(
+            show = true,
+            onDismissRequest = { showSaveCurrentDialog = false },
+            title = "Сохранить текущий аккаунт",
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Текущие данные ${viewModel.appInfo.name} (${formatBytes(currentAppSizeBytes)}) станут первым аккаунтом в списке и будут сохраняться автоматически при переключении.",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(8.dp))
+                TextField(
+                    value = saveCurrentTitle,
+                    onValueChange = { saveCurrentTitle = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    TextButton(
+                        text = "Отмена",
+                        onClick = { showSaveCurrentDialog = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    TextButton(
+                        text = "Сохранить",
+                        onClick = {
+                            val t = saveCurrentTitle
+                            showSaveCurrentDialog = false
+                            viewModel.saveCurrentToSlot(t, ::notify)
+                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+
+    moreTarget?.let { target ->
+        OverlayDialog(
+            show = true,
+            onDismissRequest = { moreTarget = null },
+            title = target.title,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MenuActionRow(
+                    icon = Icons.Filled.Shuffle,
+                    label = "Сменить образ (страна / рандом)",
+                    tint = MiuixTheme.colorScheme.primary,
+                    onClick = {
+                        val t = target
+                        moreTarget = null
+                        openRollerForSlot(t)
+                    },
+                )
+                MenuActionRow(
+                    icon = Icons.Filled.Save,
+                    label = if (target.storageMode == SlotMetaCodec.STORAGE_HYBRID) "Обновить бэкап .tar" else "Сделать бэкап .tar (SHA-256)",
+                    tint = MiuixTheme.colorScheme.onSurface,
+                    onClick = {
+                        val t = target
+                        moreTarget = null
+                        viewModel.backupSlot(t, ::notify)
+                    },
+                )
+                MenuActionRow(
+                    icon = Icons.Filled.Refresh,
+                    label = "Перезаписать текущими данными",
+                    tint = MiuixTheme.colorScheme.onSurface,
+                    onClick = {
+                        val t = target
+                        moreTarget = null
+                        overwriteTarget = t
+                    },
+                )
+                MenuActionRow(
+                    icon = Icons.Filled.Delete,
+                    label = "Удалить аккаунт",
+                    tint = MiuixTheme.colorScheme.error,
+                    onClick = {
+                        val t = target
+                        moreTarget = null
+                        deleteTarget = t
+                    },
+                )
+                TextButton(
+                    text = "Закрыть",
+                    onClick = { moreTarget = null },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -337,7 +463,7 @@ fun SlotsScreen(
         OverlayDialog(
             show = true,
             onDismissRequest = { renameTarget = null },
-            title = "Переименовать слот",
+            title = "Переименовать",
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 TextField(
@@ -374,11 +500,11 @@ fun SlotsScreen(
         OverlayDialog(
             show = true,
             onDismissRequest = { overwriteTarget = null },
-            title = "Обновить слот «${target.title}»?",
+            title = "Перезаписать «${target.title}»?",
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Текущие данные приложения и текущие ID устройства перезапишут этот слот.",
+                    text = "Текущие данные приложения и текущие ID перезапишут этот аккаунт.",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -413,7 +539,7 @@ fun SlotsScreen(
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Сохранённая сессия и её снимок ID будут удалены с устройства без возможности восстановления.",
+                    text = "Сохранённые данные и образ этого аккаунта будут удалены без возможности восстановления.",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -442,7 +568,7 @@ fun SlotsScreen(
     Scaffold(
         topBar = {
             SmallTopAppBar(
-                title = "Слоты • ${viewModel.appInfo.name}",
+                title = "Аккаунты • ${viewModel.appInfo.name}",
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -468,7 +594,7 @@ fun SlotsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Active slot banner
+            // Active account banner
             if (activeSlot != null) {
                 item {
                     Surface(
@@ -490,14 +616,14 @@ fun SlotsScreen(
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Сейчас активен: ${activeSlot.title}",
+                                    text = "Активен: ${activeSlot.title}",
                                     style = MiuixTheme.textStyles.body2,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = activeSlot.modelLabel.ifBlank { "Устройство" },
+                                    text = "${activeSlot.modelLabel.ifBlank { "Устройство" }} • автосохранение вкл",
                                     style = MiuixTheme.textStyles.footnote2,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     maxLines = 1,
@@ -515,20 +641,8 @@ fun SlotsScreen(
                 }
             }
 
-            // Save current account card
+            // Primary creation card: ONE obvious button "+ Новый аккаунт"
             item {
-                val modelLabel = profile?.let {
-                    listOfNotNull(
-                        it.customDeviceManufacturer ?: it.identifierValues["build_manufacturer"],
-                        it.customDeviceName ?: it.identifierValues["build_model"],
-                    ).joinToString(" ").takeIf { s -> s.isNotBlank() }
-                } ?: "Устройство"
-                val carrierLabel = profile?.let {
-                    val code = it.identifierValues["sim_operator"] ?: it.identifierValues["network_operator"]
-                    CarrierProfiles.byOpCode(code)?.shortLabel ?: code
-                }.orEmpty().ifBlank { "—" }
-                val androidIdShort = profile?.identifierValues?.get("android_id")?.take(8) ?: "—"
-
                 Surface(
                     color = MiuixTheme.colorScheme.surfaceContainerHigh,
                     shape = RoundedCornerShape(16.dp),
@@ -539,88 +653,59 @@ fun SlotsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Bookmarks,
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Сохранить текущий аккаунт",
-                                style = MiuixTheme.textStyles.subtitle,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Управление аккаунтами",
+                                    style = MiuixTheme.textStyles.subtitle,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "1 активный • 0 МБ лишней RAM • автосохранение при смене",
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
                             if (isBusy) {
                                 CircularProgressIndicator(size = 18.dp)
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "$modelLabel • $carrierLabel • ID: $androidIdShort…",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Surface(
-                            color = MiuixTheme.colorScheme.primary.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(8.dp),
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = { if (!isBusy) openRollerForNew() },
+                            enabled = !isBusy,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                text = "1 активный слот • 0 МБ лишней RAM • O(1) FAST свап",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Новый аккаунт (выбрать страну / рандом)")
                         }
-                        Spacer(Modifier.height(10.dp))
-                        TextField(
-                            value = newSlotName,
-                            onValueChange = { newSlotName = it },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = { viewModel.saveCurrentToSlot(newSlotName, ::notify) },
-                                enabled = !isBusy,
-                                modifier = Modifier.weight(1.25f),
-                            ) {
-                                Text(if (isBusy) "Ждите…" else "Сохранить слот")
-                            }
+                        if (activeSlot == null && currentAppHasData) {
+                            Spacer(Modifier.height(8.dp))
                             Surface(
                                 color = MiuixTheme.colorScheme.secondaryContainer,
                                 shape = RoundedCornerShape(12.dp),
                                 onClick = {
                                     if (!isBusy) {
-                                        previewIdentity = viewModel.rollIdentity(selectedCountryCode)
-                                        showNewAccountDialog = true
+                                        saveCurrentTitle = if (slots.isEmpty()) "Основной" else "Сохранённый"
+                                        showSaveCurrentDialog = true
                                     }
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Add,
+                                        imageVector = Icons.Filled.Save,
                                         contentDescription = null,
                                         tint = MiuixTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.size(16.dp),
                                     )
-                                    Spacer(Modifier.width(4.dp))
+                                    Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = "Новый образ",
+                                        text = "Сохранить текущий вход (${formatBytes(currentAppSizeBytes)})",
                                         style = MiuixTheme.textStyles.footnote1,
                                         fontWeight = FontWeight.Medium,
                                         color = MiuixTheme.colorScheme.onSecondaryContainer,
@@ -634,7 +719,69 @@ fun SlotsScreen(
                 }
             }
 
-            // Opt-in background restriction (standby-bucket=restricted)
+            if (slots.isEmpty()) {
+                item {
+                    Surface(
+                        color = MiuixTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = "Как это работает",
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "1. Нажми «Новый аккаунт», выбери страну или крути рандом.\n" +
+                                    "2. Нажми «Открыть» и войди внутри приложения.\n" +
+                                    "3. Для переключения просто нажимай «Переключиться» — прошлый аккаунт сохраняется сам.\n" +
+                                    "4. Для быстрого входа с рабочего стола нажми «Ярлык».",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
+                }
+            } else {
+                item {
+                    Text(
+                        text = "Мои аккаунты (${slots.size})",
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
+                }
+                items(slots, key = { it.slotId }) { slot ->
+                    SlotCard(
+                        slot = slot,
+                        isActive = slot.slotId == activeSlotId,
+                        enabled = !isBusy,
+                        onOpen = { viewModel.launchTarget(context, ::notify) },
+                        onSwitch = { viewModel.restoreSlot(context, slot, ::notify) },
+                        onPinShortcut = {
+                            val ok = ShortcutBadgeHelper.pinSlotShortcut(
+                                context = context,
+                                appId = appId,
+                                appName = viewModel.appInfo.name,
+                                appIcon = viewModel.appInfo.icon,
+                                slot = slot,
+                            )
+                            notify(if (ok) "Ярлык «${slot.title}» отправлен на рабочий стол" else "Лаунчер не поддерживает закрепление ярлыков")
+                        },
+                        onRename = {
+                            renameText = slot.title
+                            renameTarget = slot
+                        },
+                        onMore = { moreTarget = slot },
+                        onDeleteMissing = { deleteTarget = slot },
+                    )
+                }
+            }
+
+            // Quiet footer setting
             item {
                 Surface(
                     color = MiuixTheme.colorScheme.surfaceContainer,
@@ -667,90 +814,64 @@ fun SlotsScreen(
                     }
                 }
             }
-
-            // Simple explainer card
-            if (slots.isEmpty()) {
-                item {
-                    Surface(
-                        color = MiuixTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Text(
-                                text = "Как пользоваться слотами",
-                                style = MiuixTheme.textStyles.body2,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "1. Войди в первый аккаунт внутри приложения.\n" +
-                                    "2. Нажми «Сохранить слот» — сохранятся данные входа и ID устройства.\n" +
-                                    "3. Нажми «Новый образ», чтобы чисто войти во второй аккаунт.\n" +
-                                    "4. Переключайся между слотами в 1 тап кнопкой «Войти».",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
-                    }
-                }
-            } else {
-                val duplicateIds = slots.mapNotNull { slot ->
-                    runCatching { JSONObject(slot.valuesJson).optString("android_id").takeIf { it.isNotBlank() } }.getOrNull()
-                }.groupingBy { it }.eachCount().count { it.value > 1 }
-                if (duplicateIds > 0) {
-                    item {
-                        Surface(
-                            color = Color(0xFFF59E0B).copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = "У нескольких слотов совпадает Android ID. «Сохранить слот» снимает текущий образ, а для нового устройства и страны нажми «+ Новый образ».",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = Color(0xFFF59E0B),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                }
-                item {
-                    Text(
-                        text = "Сохранённые аккаунты (${slots.size})",
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                    )
-                }
-                items(slots, key = { it.slotId }) { slot ->
-                    SlotCard(
-                        slot = slot,
-                        isActive = slot.slotId == activeSlotId,
-                        enabled = !isBusy,
-                        onLoad = { viewModel.restoreSlot(context, slot, ::notify) },
-                        onPinShortcut = {
-                            val ok = ShortcutBadgeHelper.pinSlotShortcut(
-                                context = context,
-                                appId = appId,
-                                appName = viewModel.appInfo.name,
-                                appIcon = viewModel.appInfo.icon,
-                                slot = slot,
-                            )
-                            notify(if (ok) "Ярлык «${slot.title}» отправлен на рабочий стол" else "Лаунчер не поддерживает закрепление ярлыков")
-                        },
-                        onBackup = { viewModel.backupSlot(slot, ::notify) },
-                        onOverwrite = { overwriteTarget = slot },
-                        onRename = {
-                            renameText = slot.title
-                            renameTarget = slot
-                        },
-                        onDelete = { deleteTarget = slot },
-                    )
-                }
-            }
         }
     }
+}
+
+@Composable
+private fun CountryChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(10.dp),
+        onClick = onClick,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+            style = MiuixTheme.textStyles.footnote2,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun MenuActionRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        color = MiuixTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(12.dp),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.body2,
+                color = tint,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f МБ", bytes / (1024.0 * 1024.0))
+    bytes > 0L -> "${(bytes / 1024L).coerceAtLeast(1L)} КБ"
+    else -> "0 КБ"
 }
 
 @Composable
@@ -758,33 +879,35 @@ private fun SlotCard(
     slot: SessionSlotInfo,
     isActive: Boolean,
     enabled: Boolean,
-    onLoad: () -> Unit,
+    onOpen: () -> Unit,
+    onSwitch: () -> Unit,
     onPinShortcut: () -> Unit,
-    onBackup: () -> Unit,
-    onOverwrite: () -> Unit,
     onRename: () -> Unit,
-    onDelete: () -> Unit,
+    onMore: () -> Unit,
+    onDeleteMissing: () -> Unit,
 ) {
     val badgeColor = remember(slot.slotId, slot.badgeColor) {
         Color(slot.badgeColor ?: SlotMetaCodec.pickBadgeColor(slot.slotId))
     }
+    val isMissing = slot.storageMode == SlotMetaCodec.STORAGE_MISSING
+    val isClean = slot.storageMode == SlotMetaCodec.STORAGE_CLEAN
     val modeLabel = when (slot.storageMode) {
         SlotMetaCodec.STORAGE_HYBRID -> "FAST+TAR"
         SlotMetaCodec.STORAGE_FAST -> "FAST"
-        SlotMetaCodec.STORAGE_MISSING -> "ПУСТО"
+        SlotMetaCodec.STORAGE_CLEAN -> "ЧИСТЫЙ"
+        SlotMetaCodec.STORAGE_MISSING -> "НЕТ ДАННЫХ"
         else -> "TAR"
     }
     val modeColor = when (slot.storageMode) {
         SlotMetaCodec.STORAGE_HYBRID, SlotMetaCodec.STORAGE_FAST -> Color(0xFF10B981)
+        SlotMetaCodec.STORAGE_CLEAN -> Color(0xFF0EA5E9)
         SlotMetaCodec.STORAGE_MISSING -> MiuixTheme.colorScheme.error
         else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
-    val sizeStr = remember(slot.sizeBytes) {
-        if (slot.sizeBytes >= 1024 * 1024) {
-            String.format(Locale.US, "%.1f МБ", slot.sizeBytes / (1024.0 * 1024.0))
-        } else {
-            "${slot.sizeBytes / 1024} КБ"
-        }
+    val sizeText = when {
+        isMissing -> "удали"
+        isClean -> "чистый"
+        else -> formatBytes(slot.sizeBytes)
     }
     val dateStr = remember(slot.savedAtMs) {
         if (slot.savedAtMs > 0L) {
@@ -877,7 +1000,7 @@ private fun SlotCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "ID: ${meta.first}… • $dateStr • $sizeStr",
+                    text = "ID: ${meta.first}… • $dateStr • $sizeText",
                     style = MiuixTheme.textStyles.footnote2,
                     fontFamily = FontFamily.Monospace,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -900,68 +1023,85 @@ private fun SlotCard(
             }
 
             Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = onLoad,
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (isActive) "Перезагрузить профиль слота" else "Войти в этот слот")
+            when {
+                isMissing -> {
+                    Surface(
+                        color = MiuixTheme.colorScheme.error.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        onClick = { if (enabled) onDeleteMissing() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Delete, contentDescription = null, tint = MiuixTheme.colorScheme.error, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Удалить пустой слот",
+                                color = MiuixTheme.colorScheme.error,
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+                isActive -> {
+                    Button(
+                        onClick = onOpen,
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Открыть")
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = onSwitch,
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Переключиться")
+                    }
+                }
             }
 
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                SlotActionButton(
-                    icon = Icons.Filled.Home,
-                    label = "Ярлык",
-                    tint = MiuixTheme.colorScheme.primary,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = onPinShortcut,
-                )
-                SlotActionButton(
-                    icon = Icons.Filled.Save,
-                    label = if (slot.storageMode == SlotMetaCodec.STORAGE_HYBRID) "Обн. бэкап" else "Бэкап .tar",
-                    tint = MiuixTheme.colorScheme.onSurface,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1.1f),
-                    onClick = onBackup,
-                )
-            }
-
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                SlotActionButton(
-                    icon = Icons.Filled.Refresh,
-                    label = "Обновить",
-                    tint = MiuixTheme.colorScheme.onSurface,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1.1f),
-                    onClick = onOverwrite,
-                )
-                SlotActionButton(
-                    icon = Icons.Filled.Edit,
-                    label = "Имя",
-                    tint = MiuixTheme.colorScheme.onSurface,
-                    enabled = enabled,
-                    modifier = Modifier.weight(0.9f),
-                    onClick = onRename,
-                )
-                SlotActionButton(
-                    icon = Icons.Filled.Delete,
-                    label = "Удалить",
-                    tint = MiuixTheme.colorScheme.error,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = onDelete,
-                )
+            if (!isMissing) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SlotActionButton(
+                        icon = Icons.Filled.Home,
+                        label = "Ярлык",
+                        tint = MiuixTheme.colorScheme.primary,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                        onClick = onPinShortcut,
+                    )
+                    SlotActionButton(
+                        icon = Icons.Filled.Edit,
+                        label = "Имя",
+                        tint = MiuixTheme.colorScheme.onSurface,
+                        enabled = enabled,
+                        modifier = Modifier.weight(0.9f),
+                        onClick = onRename,
+                    )
+                    SlotActionButton(
+                        icon = Icons.Filled.MoreHoriz,
+                        label = "Ещё",
+                        tint = MiuixTheme.colorScheme.onSurface,
+                        enabled = enabled,
+                        modifier = Modifier.weight(0.9f),
+                        onClick = onMore,
+                    )
+                }
             }
         }
     }
@@ -969,7 +1109,7 @@ private fun SlotCard(
 
 @Composable
 private fun SlotActionButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     tint: Color,
     enabled: Boolean,
