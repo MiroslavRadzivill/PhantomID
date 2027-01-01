@@ -11,7 +11,7 @@ class ProfileAuditTest {
         name = "Test",
         appId = "com.example.app",
         deviceTemplateId = "pixel_8",
-        profileMode = ProfileMode.CUSTOM,
+        profileMode = ProfileMode.ISOLATED,
         identifierRules = rules,
         createdAt = 0L,
     )
