@@ -42,7 +42,7 @@ class ProfileDetailsViewModel(
     fun fixConsistency(profile: Profile, onDone: (String) -> Unit) {
         viewModelScope.launch {
             val carrier = profileRepository.fixConsistency(profile)
-            onDone("Профиль выровнен под ${carrier.name} (${carrier.country})")
+            onDone("Профиль выровнен под ${carrier.name} (${carrier.countryCode})")
         }
     }
 
