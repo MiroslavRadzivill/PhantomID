@@ -421,25 +421,29 @@ class AppSpoofViewModel(
     }
 
     fun launchTarget(context: Context, onError: (String) -> Unit) {
-        val current = profile.value ?: return
         viewModelScope.launch {
-            val err = profileLauncher.launch(current, context)
-            if (err != null) {
-                onError(err)
-            } else if (!current.archived) {
-                val modelLabel = listOfNotNull(
-                    current.customDeviceManufacturer ?: current.identifierValues["build_manufacturer"],
-                    current.customDeviceName ?: current.identifierValues["build_model"],
-                ).joinToString(" ").ifBlank { "Активный профиль" }
-                val androidId = current.identifierValues["android_id"]?.take(8) ?: "—"
-                PhantomNotifier.postActionNotification(
-                    context = context,
-                    packageName = appId,
-                    appLabel = appInfo.name,
-                    title = "Подмена: ${appInfo.name}",
-                    shortText = "$modelLabel • ID: $androidId…",
-                    detailText = "Устройство: $modelLabel\nAndroid ID: $androidId…",
-                )
+            try {
+                val current = profile.value ?: profileRepository.ensureAppProfile(appId)
+                val err = profileLauncher.launch(current, context)
+                if (err != null) {
+                    onError(err)
+                } else if (!current.archived) {
+                    val modelLabel = listOfNotNull(
+                        current.customDeviceManufacturer ?: current.identifierValues["build_manufacturer"],
+                        current.customDeviceName ?: current.identifierValues["build_model"],
+                    ).joinToString(" ").ifBlank { "Активный профиль" }
+                    val androidId = current.identifierValues["android_id"]?.take(8) ?: "—"
+                    PhantomNotifier.postActionNotification(
+                        context = context,
+                        packageName = appId,
+                        appLabel = appInfo.name,
+                        title = "Подмена: ${appInfo.name}",
+                        shortText = "$modelLabel • ID: $androidId…",
+                        detailText = "Устройство: $modelLabel\nAndroid ID: $androidId…",
+                    )
+                }
+            } catch (t: Throwable) {
+                onError("Не удалось открыть ${appInfo.name}: ${t.localizedMessage ?: "ошибка запуска"}")
             }
         }
     }

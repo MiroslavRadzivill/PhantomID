@@ -23,11 +23,11 @@
 
 | Asset | Notes |
 | --- | --- |
-| [`PhantomID.apk`](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) | Signed release APK (`v1.6.0`, CI verified) |
+| [`PhantomID.apk`](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) | Signed release APK (`v1.6.1`, CI verified) |
 
 > **Signing certificate SHA-256:** `B9:8B:CA:C7:0D:05:E9:82:2A:70:6C:52:35:C6:1B:3E:19:CF:38:98:CA:65:04:CD:55:6D:4B:F3:08:5E:A1:03` (`CN=Neuromaniac AI`)
 
-1. Download **`PhantomID.apk`** (`v1.6.0`) from [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) and install it.
+1. Download **`PhantomID.apk`** (`v1.6.1`) from [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) and install it.
 2. Enable **PhantomID** in **LSPosed** and select only the target apps you want to profile.
 3. Configure a preset or custom profile, pin a **color-badged shortcut** (profile or session slot) to your home screen, and force-stop the target app.
 
@@ -61,6 +61,9 @@ clang --target=aarch64-linux-android31 -shared -fPIC -O2 -Wall \
 ## 🇷🇺 Русский
 
 **PhantomID** — **100% открытый GPL-3.0** модуль **LSPosed (`libxposed` API 102)** без закрытых бинарных ядер: нативный C-движок перехвата ELF PLT/GOT (`libphantom_native.so`, выравнивание 16 KB), песочница хранилища, изоляция WebView и простые **мультиаккаунты с подбором страны/рандома** и **цветными ярлыками на рабочем столе** (без перепаковки APK и без лишних профилей/RAM).
+
+### Что нового в `v1.6.1`
+- **Фикс кнопки «Открыть» в экране «Аккаунты»** — `launchTarget()` теперь всегда получает актуальный профиль через `ensureAppProfile` (ранее тихо выходил, если `profile` StateFlow не был подписан на этом экране) и показывает понятную ошибку при любом сбое запуска.
 
 ### Что нового в `v1.6.0`
 - **Простой и понятный экран «Аккаунты»** — одна главная кнопка **`+ Новый аккаунт`** (сразу выбираешь страну, крутишь **`Ещё`**, видишь превью и создаёшь карточку, которая сразу становится **`Активен`**). Кнопка «Сохранить текущий вход» появляется только когда в приложении есть несохранённые данные без привязанного аккаунта.
