@@ -120,5 +120,17 @@ class SlotMetaCodecTest {
             SlotMetaCodec.pickBadgeColor("slot_abc"),
             SlotMetaCodec.pickBadgeColor("slot_abc"),
         )
+
+        val first = SlotMetaCodec.pickDistinctBadgeColor(emptyList(), "slot_1")
+        val second = SlotMetaCodec.pickDistinctBadgeColor(listOf(first), "slot_1")
+        assertTrue(first != second)
+
+        val countries = com.neuromaniac.phantom.data.model.CarrierProfiles.countries()
+        assertTrue(countries.any { it.code == "US" })
+        assertTrue(countries.any { it.code == "DE" })
+        val pickedDe = com.neuromaniac.phantom.data.model.CarrierProfiles.pickForCountry(42L, "DE")
+        assertEquals("DE", pickedDe.countryCode)
+        val pickedUs = com.neuromaniac.phantom.data.model.CarrierProfiles.pickForCountry(99L, "US")
+        assertEquals("US", pickedUs.countryCode)
     }
 }

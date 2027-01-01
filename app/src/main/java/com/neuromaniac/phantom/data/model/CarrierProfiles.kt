@@ -212,9 +212,29 @@ object CarrierProfiles {
         return carriers.firstOrNull { it.opCode == code.trim() }
     }
 
+    data class CountryOption(
+        val code: String,
+        val name: String,
+        val flag: String,
+    )
+
+    fun countries(): List<CountryOption> = carriers
+        .distinctBy { it.countryCode }
+        .map { CountryOption(code = it.countryCode, name = it.countryName, flag = it.flag) }
+
     fun pick(seed: Long): CarrierSpec {
         val idx = Random(seed).nextInt(carriers.size)
         return carriers[idx]
+    }
+
+    fun pickForCountry(seed: Long, countryCode: String?): CarrierSpec {
+        val code = countryCode?.trim()?.uppercase()
+        val pool = if (code.isNullOrEmpty()) {
+            carriers
+        } else {
+            carriers.filter { it.countryCode.equals(code, ignoreCase = true) }.ifEmpty { carriers }
+        }
+        return pool[Random(seed).nextInt(pool.size)]
     }
 
     fun generateImsi(carrier: CarrierSpec, random: Random): String {

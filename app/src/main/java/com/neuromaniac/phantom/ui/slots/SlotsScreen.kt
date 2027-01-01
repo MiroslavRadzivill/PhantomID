@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +59,7 @@ import com.neuromaniac.phantom.data.SlotMetaCodec
 import com.neuromaniac.phantom.data.model.CarrierProfiles
 import com.neuromaniac.phantom.data.model.IdentifierRuleType
 import com.neuromaniac.phantom.data.model.ProfileConsistencyChecker
+import com.neuromaniac.phantom.data.repository.ProfileRepository
 import com.neuromaniac.phantom.ui.appspoof.AppSpoofViewModel
 import com.neuromaniac.phantom.ui.shortcut.ShortcutBadgeHelper
 import kotlinx.coroutines.launch
@@ -115,6 +118,8 @@ fun SlotsScreen(
     var newSlotName by remember { mutableStateOf("Аккаунт 1") }
     var saveBeforeNewName by remember { mutableStateOf("Аккаунт 1") }
     var showNewAccountDialog by remember { mutableStateOf(false) }
+    var selectedCountryCode by remember { mutableStateOf<String?>(null) }
+    var previewIdentity by remember { mutableStateOf<ProfileRepository.IdentityPreview?>(null) }
     var renameTarget by remember { mutableStateOf<SessionSlotInfo?>(null) }
     var renameText by remember { mutableStateOf("") }
     var overwriteTarget by remember { mutableStateOf<SessionSlotInfo?>(null) }
@@ -138,17 +143,130 @@ fun SlotsScreen(
 
     // Safe "New clean account" dialog
     if (showNewAccountDialog) {
+        val currentPreview = previewIdentity ?: viewModel.rollIdentity(selectedCountryCode).also {
+            previewIdentity = it
+        }
+        val countries = remember { CarrierProfiles.countries() }
         OverlayDialog(
             show = true,
             onDismissRequest = { showNewAccountDialog = false },
-            title = "Начать новый чистый аккаунт",
+            title = "Подбор нового образа",
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Текущие данные приложения будут очищены и создан новый согласованный образ устройства и SIM.",
-                    style = MiuixTheme.textStyles.body2,
+                    text = "Выбери страну или крути рандом — модель, оператор, таймзона и ID подберутся согласованно:",
+                    style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
+                Spacer(Modifier.height(8.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    item {
+                        val selected = selectedCountryCode == null
+                        Surface(
+                            color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(10.dp),
+                            onClick = {
+                                selectedCountryCode = null
+                                previewIdentity = viewModel.rollIdentity(null)
+                            },
+                        ) {
+                            Text(
+                                text = "🎲 Любая",
+                                color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                                style = MiuixTheme.textStyles.footnote2,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    items(countries, key = { it.code }) { country ->
+                        val selected = selectedCountryCode == country.code
+                        Surface(
+                            color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(10.dp),
+                            onClick = {
+                                selectedCountryCode = country.code
+                                previewIdentity = viewModel.rollIdentity(country.code)
+                            },
+                        ) {
+                            Text(
+                                text = "${country.flag} ${country.code}",
+                                color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                                style = MiuixTheme.textStyles.footnote2,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MiuixTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = currentPreview.modelLabel,
+                                    style = MiuixTheme.textStyles.body2,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${currentPreview.carrier.shortLabel} • ${currentPreview.timezone}",
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "ID: ${currentPreview.androidIdShort}… • IMEI: ${currentPreview.imeiShort}… • Android ${currentPreview.preset.androidVersion}",
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                color = MiuixTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = { previewIdentity = viewModel.rollIdentity(selectedCountryCode) },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Shuffle,
+                                        contentDescription = "Ещё раз",
+                                        tint = MiuixTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "Ещё",
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 Text(
                     text = "Сохранить текущий аккаунт в слот перед сбросом:",
@@ -162,35 +280,55 @@ fun SlotsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = {
                         val name = saveBeforeNewName.ifBlank { "Аккаунт ${slots.size + 1}" }
+                        val chosen = currentPreview
                         showNewAccountDialog = false
-                        viewModel.startNewCleanAccount(context, name, ::notify)
+                        viewModel.startNewCleanAccount(context, name, ::notify, chosenIdentity = chosen)
                     },
                     enabled = !isBusy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Сохранить текущий → Новый")
+                    Text("Сохранить текущий → Применить")
                 }
                 Spacer(Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    TextButton(
-                        text = "Отмена",
-                        onClick = { showNewAccountDialog = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(
-                        text = "Сбросить без сохранения",
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SlotActionButton(
+                        icon = Icons.Filled.Shuffle,
+                        label = "Только сменить ID",
+                        tint = MiuixTheme.colorScheme.primary,
+                        enabled = !isBusy,
+                        modifier = Modifier.weight(1.2f),
                         onClick = {
+                            val chosen = currentPreview
                             showNewAccountDialog = false
-                            viewModel.startNewCleanAccount(context, null, ::notify)
+                            viewModel.applyIdentityToCurrent(chosen, ::notify)
                         },
-                        modifier = Modifier.weight(1.3f),
+                    )
+                    SlotActionButton(
+                        icon = Icons.Filled.Delete,
+                        label = "Сброс без сохр.",
+                        tint = MiuixTheme.colorScheme.error,
+                        enabled = !isBusy,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val chosen = currentPreview
+                            showNewAccountDialog = false
+                            viewModel.startNewCleanAccount(context, null, ::notify, chosenIdentity = chosen)
+                        },
                     )
                 }
+                Spacer(Modifier.height(4.dp))
+                TextButton(
+                    text = "Отмена",
+                    onClick = { showNewAccountDialog = false },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -461,7 +599,12 @@ fun SlotsScreen(
                             Surface(
                                 color = MiuixTheme.colorScheme.secondaryContainer,
                                 shape = RoundedCornerShape(12.dp),
-                                onClick = { if (!isBusy) showNewAccountDialog = true },
+                                onClick = {
+                                    if (!isBusy) {
+                                        previewIdentity = viewModel.rollIdentity(selectedCountryCode)
+                                        showNewAccountDialog = true
+                                    }
+                                },
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Row(
@@ -552,6 +695,25 @@ fun SlotsScreen(
                     }
                 }
             } else {
+                val duplicateIds = slots.mapNotNull { slot ->
+                    runCatching { JSONObject(slot.valuesJson).optString("android_id").takeIf { it.isNotBlank() } }.getOrNull()
+                }.groupingBy { it }.eachCount().count { it.value > 1 }
+                if (duplicateIds > 0) {
+                    item {
+                        Surface(
+                            color = Color(0xFFF59E0B).copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "У нескольких слотов совпадает Android ID. «Сохранить слот» снимает текущий образ, а для нового устройства и страны нажми «+ Новый образ».",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = Color(0xFFF59E0B),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
                 item {
                     Text(
                         text = "Сохранённые аккаунты (${slots.size})",

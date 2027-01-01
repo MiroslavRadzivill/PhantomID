@@ -191,6 +191,10 @@ class AppSpoofViewModel(
                     current.customDeviceManufacturer ?: current.identifierValues["build_manufacturer"],
                     current.customDeviceName ?: current.identifierValues["build_model"],
                 ).joinToString(" ").ifBlank { "Устройство" }
+                val badgeColor = com.neuromaniac.phantom.data.SlotMetaCodec.pickDistinctBadgeColor(
+                    existingColors = _slots.value.mapNotNull { it.badgeColor },
+                    slotId = slotId,
+                )
                 val res = RootAppController.saveSlot(
                     packageName = appId,
                     slotId = slotId,
@@ -200,6 +204,7 @@ class AppSpoofViewModel(
                     valuesJson = valuesJson,
                     deviceModel = current.customDeviceName,
                     deviceManufacturer = current.customDeviceManufacturer,
+                    badgeColor = badgeColor,
                 )
                 if (res.success) {
                     appPreferences.setActiveSlotId(appId, slotId)
@@ -555,9 +560,11 @@ class AppSpoofViewModel(
         )
     }
 
-    fun startNewCleanAccount(
-        context: Context,
-        saveCurrentTitle: String?,
+    fun rollIdentity(countryCode: String?): ProfileRepository.IdentityPreview =
+        profileRepository.previewIdentity(countryCode = countryCode)
+
+    fun applyIdentityToCurrent(
+        identity: ProfileRepository.IdentityPreview,
         onMessage: (String) -> Unit,
     ) {
         if (_isBusy.value) return
@@ -565,7 +572,39 @@ class AppSpoofViewModel(
             _isBusy.value = true
             try {
                 val current = profile.value ?: profileRepository.ensureAppProfile(appId)
+                profileRepository.regenerateAllStaticValues(
+                    profile = current,
+                    activate = true,
+                    forcedPreset = identity.preset,
+                    forcedCarrier = identity.carrier,
+                    forcedBundle = identity.bundle,
+                )
+                RootAppController.forceStop(appId)
+                refreshProcessSync()
+                onMessage("Применён образ: ${identity.modelLabel} · ${identity.carrier.shortLabel} (перезапусти приложение)")
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun startNewCleanAccount(
+        context: Context,
+        saveCurrentTitle: String?,
+        onMessage: (String) -> Unit,
+        chosenIdentity: ProfileRepository.IdentityPreview? = null,
+    ) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val current = profile.value ?: profileRepository.ensureAppProfile(appId)
                 if (!saveCurrentTitle.isNullOrBlank()) {
+                    val slotId = "slot_${System.currentTimeMillis()}"
+                    val badgeColor = com.neuromaniac.phantom.data.SlotMetaCodec.pickDistinctBadgeColor(
+                        existingColors = _slots.value.mapNotNull { it.badgeColor },
+                        slotId = slotId,
+                    )
                     val (rulesEncoded, valuesJson) = profileRepository.exportSlotIdentityPair(current)
                     val modelLabel = listOfNotNull(
                         current.customDeviceManufacturer ?: current.identifierValues["build_manufacturer"],
@@ -573,7 +612,7 @@ class AppSpoofViewModel(
                     ).joinToString(" ").ifBlank { "Устройство" }
                     val saveRes = RootAppController.saveSlot(
                         packageName = appId,
-                        slotId = "slot_${System.currentTimeMillis()}",
+                        slotId = slotId,
                         title = saveCurrentTitle.trim(),
                         modelLabel = modelLabel,
                         rulesEncoded = rulesEncoded,
@@ -581,13 +620,20 @@ class AppSpoofViewModel(
                         deviceModel = current.customDeviceName,
                         deviceManufacturer = current.customDeviceManufacturer,
                         moveOut = true,
+                        badgeColor = badgeColor,
                     )
                     if (!saveRes.success) {
                         onMessage("Не удалось сохранить текущий слот: ${saveRes.message}")
                         return@launch
                     }
                 }
-                profileRepository.regenerateAllStaticValues(current, activate = true)
+                profileRepository.regenerateAllStaticValues(
+                    profile = current,
+                    activate = true,
+                    forcedPreset = chosenIdentity?.preset,
+                    forcedCarrier = chosenIdentity?.carrier,
+                    forcedBundle = chosenIdentity?.bundle,
+                )
                 appPreferences.setActiveSlotId(appId, null)
                 val cleanRes = if (!saveCurrentTitle.isNullOrBlank()) {
                     RootAppController.clearExternalMarkers(appId)

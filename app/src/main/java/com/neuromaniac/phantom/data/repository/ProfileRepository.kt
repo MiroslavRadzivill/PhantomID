@@ -276,11 +276,38 @@ class ProfileRepository(
         syncExport()
     }
 
-    suspend fun regenerateAllStaticValues(profile: Profile, activate: Boolean = false): Profile {
-        val seed = System.nanoTime() xor profile.id
+    data class IdentityPreview(
+        val preset: com.neuromaniac.phantom.data.model.DevicePresetSpec,
+        val carrier: com.neuromaniac.phantom.data.model.CarrierSpec,
+        val bundle: Map<String, String>,
+    ) {
+        val modelLabel: String get() = "${preset.manufacturer} ${preset.model}"
+        val androidIdShort: String get() = bundle["android_id"]?.take(8).orEmpty().ifBlank { "—" }
+        val timezone: String get() = bundle["timezone_id"].orEmpty().ifBlank { carrier.timezones.firstOrNull().orEmpty() }
+        val imeiShort: String get() = bundle["imei"]?.take(8).orEmpty().ifBlank { "—" }
+    }
+
+    fun previewIdentity(countryCode: String? = null, seed: Long = System.nanoTime()): IdentityPreview {
         val preset = com.neuromaniac.phantom.data.model.RandomDevicePresets.pick(seed)
-        val carrier = com.neuromaniac.phantom.data.model.CarrierProfiles.pick(seed xor 0x5A5A5A5AL)
+        val carrier = com.neuromaniac.phantom.data.model.CarrierProfiles.pickForCountry(
+            seed = seed xor 0x5A5A5A5AL,
+            countryCode = countryCode,
+        )
         val bundle = IdentifierValueGenerator.generateCoherentBundle(seed, preset, carrier)
+        return IdentityPreview(preset = preset, carrier = carrier, bundle = bundle)
+    }
+
+    suspend fun regenerateAllStaticValues(
+        profile: Profile,
+        activate: Boolean = false,
+        forcedPreset: com.neuromaniac.phantom.data.model.DevicePresetSpec? = null,
+        forcedCarrier: com.neuromaniac.phantom.data.model.CarrierSpec? = null,
+        forcedBundle: Map<String, String>? = null,
+    ): Profile {
+        val seed = System.nanoTime() xor profile.id
+        val preset = forcedPreset ?: com.neuromaniac.phantom.data.model.RandomDevicePresets.pick(seed)
+        val carrier = forcedCarrier ?: com.neuromaniac.phantom.data.model.CarrierProfiles.pick(seed xor 0x5A5A5A5AL)
+        val bundle = forcedBundle ?: IdentifierValueGenerator.generateCoherentBundle(seed, preset, carrier)
         val preservedModeKeys = setOf(
             "storage_sandbox", "webview_shield", "proc_virtualize", "hide_root_apps", "hide_accounts", "sensor_noise", "video_codec_4k", "hide_vpn",
             "hide_wifi_scans", "spoof_locale_country", "spoof_gps_carrier",

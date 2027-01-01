@@ -40,6 +40,14 @@ object SlotMetaCodec {
         return badgePalette[idx]
     }
 
+    fun pickDistinctBadgeColor(existingColors: Collection<Int>, slotId: String): Int {
+        val counts = badgePalette.associateWith { color -> existingColors.count { it == color } }
+        val minCount = counts.values.minOrNull() ?: 0
+        val candidates = badgePalette.filter { (counts[it] ?: 0) == minCount }
+        val idx = (slotId.hashCode() and 0x7FFFFFFF) % candidates.size
+        return candidates[idx]
+    }
+
     fun encode(
         slotId: String,
         title: String,
