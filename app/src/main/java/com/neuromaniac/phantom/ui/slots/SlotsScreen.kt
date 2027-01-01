@@ -504,12 +504,12 @@ fun SlotsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Ограничить фон (opt-in)",
+                                text = "Ограничить фон",
                                 style = MiuixTheme.textStyles.body2,
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                text = "standby-bucket=restricted: экономит RAM/батарею, может задержать пуши",
+                                text = "standby-bucket: restricted (экономит RAM, может задержать пуши)",
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
@@ -609,7 +609,13 @@ private fun SlotCard(
     val modeLabel = when (slot.storageMode) {
         SlotMetaCodec.STORAGE_HYBRID -> "FAST+TAR"
         SlotMetaCodec.STORAGE_FAST -> "FAST"
+        SlotMetaCodec.STORAGE_MISSING -> "ПУСТО"
         else -> "TAR"
+    }
+    val modeColor = when (slot.storageMode) {
+        SlotMetaCodec.STORAGE_HYBRID, SlotMetaCodec.STORAGE_FAST -> Color(0xFF10B981)
+        SlotMetaCodec.STORAGE_MISSING -> MiuixTheme.colorScheme.error
+        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
     val sizeStr = remember(slot.sizeBytes) {
         if (slot.sizeBytes >= 1024 * 1024) {
@@ -672,11 +678,7 @@ private fun SlotCard(
                 ) {
                     Text(
                         text = modeLabel,
-                        color = if (slot.storageMode == SlotMetaCodec.STORAGE_TAR) {
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        } else {
-                            Color(0xFF10B981)
-                        },
+                        color = modeColor,
                         style = MiuixTheme.textStyles.footnote2,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),

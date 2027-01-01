@@ -9,6 +9,7 @@ object SlotMetaCodec {
     const val STORAGE_FAST = "fast"
     const val STORAGE_TAR = "tar"
     const val STORAGE_HYBRID = "hybrid"
+    const val STORAGE_MISSING = "missing"
 
     private val validPackageRegex = Regex("^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)*$")
     private val validSlotRegex = Regex("^[a-zA-Z0-9_-]{1,32}$")
@@ -30,6 +31,7 @@ object SlotMetaCodec {
     fun normalizeStorageMode(raw: String?): String = when (raw?.trim()?.lowercase()) {
         STORAGE_FAST -> STORAGE_FAST
         STORAGE_HYBRID -> STORAGE_HYBRID
+        STORAGE_MISSING -> STORAGE_MISSING
         else -> STORAGE_TAR
     }
 

@@ -83,11 +83,13 @@ object RootAppController {
                 [ -f "${d}dir/data.tar" ] && HAS_TAR=1
                 HAS_FAST=0
                 [ -d "$fastPkgDir/${d}BASE/live" ] && HAS_FAST=1
-                MODE="tar"
+                MODE="missing"
                 if [ "${d}HAS_FAST" = "1" ] && [ "${d}HAS_TAR" = "1" ]; then
                   MODE="hybrid"
                 elif [ "${d}HAS_FAST" = "1" ]; then
                   MODE="fast"
+                elif [ "${d}HAS_TAR" = "1" ]; then
+                  MODE="tar"
                 fi
                 if [ "${d}HAS_TAR" = "1" ]; then
                   SZ=${d}(stat -c '%s' "${d}dir/data.tar" 2>/dev/null || echo 0)
@@ -120,12 +122,7 @@ object RootAppController {
             val diskMode = SlotMetaCodec.normalizeStorageMode(lines[1])
             val jsonStr = lines[2].trim()
             SlotMetaCodec.parse(jsonStr, sizeBytes)?.let { parsed ->
-                val resolvedMode = if (diskMode == SlotMetaCodec.STORAGE_TAR && parsed.storageMode == SlotMetaCodec.STORAGE_FAST) {
-                    SlotMetaCodec.STORAGE_FAST
-                } else {
-                    diskMode
-                }
-                out += parsed.copy(storageMode = resolvedMode)
+                out += parsed.copy(storageMode = diskMode)
             }
         }
         out.sortedByDescending { it.savedAtMs }
@@ -173,38 +170,38 @@ object RootAppController {
                 """
                 set -e
                 am force-stop "$packageName"
+                [ -d "$dataDir" ] || { echo "Папка данных $dataDir не найдена" >&2; exit 1; }
                 mkdir -p "$slotDir" "$FAST_SLOTS_ROOT" "$fastPkgDir" "$fastSlotDir"
                 chmod 700 "$SLOTS_ROOT" "$pkgDir" "$slotDir" "$FAST_SLOTS_ROOT" "$fastPkgDir" "$fastSlotDir" 2>/dev/null || true
-                if [ -d "$dataDir" ]; then
-                  DEV_DATA=${d}(stat -c '%d' "$dataDir" 2>/dev/null || echo "")
-                  DEV_FAST=${d}(stat -c '%d' "$fastPkgDir" 2>/dev/null || echo "")
-                  if [ -z "${d}DEV_DATA" ] || [ "${d}DEV_DATA" != "${d}DEV_FAST" ]; then
-                    echo "CROSS_FS" >&2
-                    exit 42
-                  fi
-                  rm -rf "$dataDir/cache" "$dataDir/code_cache" 2>/dev/null || true
-                  LIVE_PREV="$fastSlotDir/.live_prev"
-                  LIVE_DIR="$fastSlotDir/live"
-                  rm -rf "${d}LIVE_PREV"
-                  if [ -d "${d}LIVE_DIR" ]; then mv "${d}LIVE_DIR" "${d}LIVE_PREV"; fi
-                  mkdir -p "${d}LIVE_DIR"
-                  chmod 700 "${d}LIVE_DIR" 2>/dev/null || true
-                  for item in "$dataDir"/* "$dataDir"/.[!.]* "$dataDir"/..?*; do
-                    [ -e "${d}item" ] || [ -L "${d}item" ] || continue
-                    BASE=${d}(basename "${d}item")
-                    [ "${d}BASE" = "lib" ] && continue
-                    if ! mv "${d}item" "${d}LIVE_DIR/"; then
-                      for back in "${d}LIVE_DIR"/* "${d}LIVE_DIR"/.[!.]* "${d}LIVE_DIR"/..?*; do
-                        [ -e "${d}back" ] || [ -L "${d}back" ] || continue
-                        mv "${d}back" "$dataDir/" 2>/dev/null || true
-                      done
-                      rm -rf "${d}LIVE_DIR"
-                      if [ -d "${d}LIVE_PREV" ]; then mv "${d}LIVE_PREV" "${d}LIVE_DIR"; fi
-                      exit 1
-                    fi
-                  done
-                  rm -rf "${d}LIVE_PREV"
+                DEV_DATA=${d}(stat -c '%d' "$dataDir" 2>/dev/null || echo "")
+                DEV_FAST=${d}(stat -c '%d' "$fastPkgDir" 2>/dev/null || echo "")
+                if [ -z "${d}DEV_DATA" ] || [ "${d}DEV_DATA" != "${d}DEV_FAST" ]; then
+                  echo "CROSS_FS" >&2
+                  exit 42
                 fi
+                rm -rf "$dataDir/cache" "$dataDir/code_cache" 2>/dev/null || true
+                LIVE_PREV="$fastSlotDir/.live_prev"
+                LIVE_DIR="$fastSlotDir/live"
+                rm -rf "${d}LIVE_PREV"
+                if [ -d "${d}LIVE_DIR" ]; then mv "${d}LIVE_DIR" "${d}LIVE_PREV"; fi
+                mkdir -p "${d}LIVE_DIR"
+                chmod 700 "${d}LIVE_DIR" 2>/dev/null || true
+                for item in "$dataDir"/* "$dataDir"/.[!.]* "$dataDir"/..?*; do
+                  [ -e "${d}item" ] || [ -L "${d}item" ] || continue
+                  BASE=${d}(basename "${d}item")
+                  [ "${d}BASE" = "lib" ] && continue
+                  if ! mv "${d}item" "${d}LIVE_DIR/"; then
+                    for back in "${d}LIVE_DIR"/* "${d}LIVE_DIR"/.[!.]* "${d}LIVE_DIR"/..?*; do
+                      [ -e "${d}back" ] || [ -L "${d}back" ] || continue
+                      mv "${d}back" "$dataDir/" 2>/dev/null || true
+                    done
+                    rm -rf "${d}LIVE_DIR"
+                    if [ -d "${d}LIVE_PREV" ]; then mv "${d}LIVE_PREV" "${d}LIVE_DIR"; fi
+                    exit 1
+                  fi
+                done
+                [ -d "${d}LIVE_DIR" ] || { echo "Не удалось создать папку слота" >&2; exit 1; }
+                rm -rf "${d}LIVE_PREV"
                 TMP_META="$slotDir/meta.json.tmp"
                 echo "$fastMetaB64" | base64 -d > "${d}TMP_META"
                 chmod 600 "${d}TMP_META" 2>/dev/null || true
@@ -214,31 +211,31 @@ object RootAppController {
                 """
                 set -e
                 am force-stop "$packageName"
+                [ -d "$dataDir" ] || { echo "Папка данных $dataDir не найдена" >&2; exit 1; }
                 mkdir -p "$slotDir" "$FAST_SLOTS_ROOT" "$fastPkgDir" "$fastSlotDir"
                 chmod 700 "$SLOTS_ROOT" "$pkgDir" "$slotDir" "$FAST_SLOTS_ROOT" "$fastPkgDir" "$fastSlotDir" 2>/dev/null || true
-                if [ -d "$dataDir" ]; then
-                  DEV_DATA=${d}(stat -c '%d' "$dataDir" 2>/dev/null || echo "")
-                  DEV_FAST=${d}(stat -c '%d' "$fastPkgDir" 2>/dev/null || echo "")
-                  if [ -z "${d}DEV_DATA" ] || [ "${d}DEV_DATA" != "${d}DEV_FAST" ]; then
-                    echo "CROSS_FS" >&2
-                    exit 42
-                  fi
-                  LIVE_TMP="$fastSlotDir/live.tmp"
-                  LIVE_PREV="$fastSlotDir/.live_prev"
-                  LIVE_DIR="$fastSlotDir/live"
-                  rm -rf "${d}LIVE_TMP" "${d}LIVE_PREV"
-                  mkdir -p "${d}LIVE_TMP"
-                  chmod 700 "${d}LIVE_TMP" 2>/dev/null || true
-                  for item in "$dataDir"/* "$dataDir"/.[!.]* "$dataDir"/..?*; do
-                    [ -e "${d}item" ] || [ -L "${d}item" ] || continue
-                    BASE=${d}(basename "${d}item")
-                    case "${d}BASE" in lib|cache|code_cache) continue;; esac
-                    cp -a "${d}item" "${d}LIVE_TMP/" || { rm -rf "${d}LIVE_TMP"; exit 1; }
-                  done
-                  if [ -d "${d}LIVE_DIR" ]; then mv "${d}LIVE_DIR" "${d}LIVE_PREV"; fi
-                  mv "${d}LIVE_TMP" "${d}LIVE_DIR"
-                  rm -rf "${d}LIVE_PREV"
+                DEV_DATA=${d}(stat -c '%d' "$dataDir" 2>/dev/null || echo "")
+                DEV_FAST=${d}(stat -c '%d' "$fastPkgDir" 2>/dev/null || echo "")
+                if [ -z "${d}DEV_DATA" ] || [ "${d}DEV_DATA" != "${d}DEV_FAST" ]; then
+                  echo "CROSS_FS" >&2
+                  exit 42
                 fi
+                LIVE_TMP="$fastSlotDir/live.tmp"
+                LIVE_PREV="$fastSlotDir/.live_prev"
+                LIVE_DIR="$fastSlotDir/live"
+                rm -rf "${d}LIVE_TMP" "${d}LIVE_PREV"
+                mkdir -p "${d}LIVE_TMP"
+                chmod 700 "${d}LIVE_TMP" 2>/dev/null || true
+                for item in "$dataDir"/* "$dataDir"/.[!.]* "$dataDir"/..?*; do
+                  [ -e "${d}item" ] || [ -L "${d}item" ] || continue
+                  BASE=${d}(basename "${d}item")
+                  case "${d}BASE" in lib|cache|code_cache) continue;; esac
+                  cp -a "${d}item" "${d}LIVE_TMP/" || { rm -rf "${d}LIVE_TMP"; exit 1; }
+                done
+                if [ -d "${d}LIVE_DIR" ]; then mv "${d}LIVE_DIR" "${d}LIVE_PREV"; fi
+                mv "${d}LIVE_TMP" "${d}LIVE_DIR"
+                [ -d "${d}LIVE_DIR" ] || { echo "Не удалось сохранить папку слота" >&2; exit 1; }
+                rm -rf "${d}LIVE_PREV"
                 TMP_META="$slotDir/meta.json.tmp"
                 echo "$fastMetaB64" | base64 -d > "${d}TMP_META"
                 chmod 600 "${d}TMP_META" 2>/dev/null || true
@@ -739,10 +736,49 @@ object RootAppController {
         }
     }
 
+    private enum class SuMountMode { MOUNT_MASTER, NSENTER, PLAIN }
+
+    @Volatile
+    private var cachedSuMountMode: SuMountMode? = null
+
     private data class ExecRes(val exitCode: Int, val stdout: String, val detail: String)
 
-    private fun execSu(command: String, timeoutMs: Long = 60_000L): ExecRes = runCatching {
-        val process = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
+    private fun resolveSuMountMode(): SuMountMode {
+        cachedSuMountMode?.let { return it }
+        val nsCheck = "S=\$(readlink /proc/self/ns/mnt 2>/dev/null); P=\$(readlink /proc/1/ns/mnt 2>/dev/null); [ -n \"\$S\" ] && [ \"\$S\" = \"\$P\" ] && echo NS_OK || echo NS_DIFF"
+        val mmProbe = runSuRaw(arrayOf("su", "-M", "-c", nsCheck), timeoutMs = 8_000L)
+        if (mmProbe.exitCode == 0 && mmProbe.stdout.contains("NS_OK")) {
+            cachedSuMountMode = SuMountMode.MOUNT_MASTER
+            return SuMountMode.MOUNT_MASTER
+        }
+        val nsProbe = runSuRaw(
+            arrayOf("su", "-c", "command -v nsenter >/dev/null 2>&1 && nsenter -t 1 -m -- /system/bin/sh -c '$nsCheck'"),
+            timeoutMs = 8_000L,
+        )
+        if (nsProbe.exitCode == 0 && nsProbe.stdout.contains("NS_OK")) {
+            cachedSuMountMode = SuMountMode.NSENTER
+            return SuMountMode.NSENTER
+        }
+        return SuMountMode.PLAIN
+    }
+
+    private fun execSu(command: String, timeoutMs: Long = 60_000L): ExecRes {
+        val argv = when (resolveSuMountMode()) {
+            SuMountMode.MOUNT_MASTER -> arrayOf("su", "-M", "-c", command)
+            SuMountMode.NSENTER -> {
+                val b64 = android.util.Base64.encodeToString(
+                    command.toByteArray(Charsets.UTF_8),
+                    android.util.Base64.NO_WRAP,
+                )
+                arrayOf("su", "-c", "echo '$b64' | base64 -d | nsenter -t 1 -m -- /system/bin/sh")
+            }
+            SuMountMode.PLAIN -> arrayOf("su", "-c", command)
+        }
+        return runSuRaw(argv, timeoutMs)
+    }
+
+    private fun runSuRaw(argv: Array<String>, timeoutMs: Long): ExecRes = runCatching {
+        val process = Runtime.getRuntime().exec(argv)
         val outBuf = StringBuilder()
         val errBuf = StringBuilder()
         val outThread = Thread {
