@@ -25,10 +25,19 @@ class ProfileLauncher(
         checkPreLaunchGuard(profile, context)?.let { return it }
         profileRepository.setActiveProfile(profile)
         val intent = context.packageManager.getLaunchIntentForPackage(profile.appId)
-            ?: return "Couldn't resolve a launch intent for ${profile.appId}"
-        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        return null
+        val componentShort = intent?.component?.flattenToShortString()
+        val rootRes = RootAppController.launchApp(profile.appId, componentShort)
+        if (rootRes.success) return null
+        if (intent == null) {
+            return "Не удалось найти экран запуска для ${profile.appId}"
+        }
+        return runCatching {
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            null
+        }.getOrElse { err ->
+            "Ошибка запуска ${profile.appId}: ${err.localizedMessage ?: rootRes.message}"
+        }
     }
 
     private fun requiresVpn(profile: Profile): Boolean =

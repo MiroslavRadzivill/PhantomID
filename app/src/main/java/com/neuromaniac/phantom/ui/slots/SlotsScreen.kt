@@ -762,14 +762,20 @@ fun SlotsScreen(
                         onOpen = { viewModel.launchTarget(context, ::notify) },
                         onSwitch = { viewModel.restoreSlot(context, slot, ::notify) },
                         onPinShortcut = {
-                            val ok = ShortcutBadgeHelper.pinSlotShortcut(
-                                context = context,
-                                appId = appId,
-                                appName = viewModel.appInfo.name,
-                                appIcon = viewModel.appInfo.icon,
-                                slot = slot,
-                            )
-                            notify(if (ok) "Ярлык «${slot.title}» отправлен на рабочий стол" else "Лаунчер не поддерживает закрепление ярлыков")
+                            scope.launch {
+                                com.neuromaniac.phantom.data.RootAppController.allowHomeShortcuts(context.packageName)
+                                val ok = ShortcutBadgeHelper.pinSlotShortcut(
+                                    context = context,
+                                    appId = appId,
+                                    appName = viewModel.appInfo.name,
+                                    appIcon = viewModel.appInfo.icon,
+                                    slot = slot,
+                                )
+                                notify(
+                                    if (ok) "Ярлык «${slot.title}» создан (проверь рабочий стол)"
+                                    else "Не удалось создать ярлык — проверь право «Ярлыки рабочего стола»",
+                                )
+                            }
                         },
                         onRename = {
                             renameText = slot.title

@@ -816,6 +816,34 @@ object RootAppController {
             }
         }
 
+    suspend fun launchApp(packageName: String, componentShort: String?): RootActionResult =
+        withContext(Dispatchers.IO) {
+            if (!SlotMetaCodec.isValidPackageName(packageName)) {
+                return@withContext RootActionResult(false, "Некорректное имя пакета")
+            }
+            val safeComp = componentShort?.takeIf { Regex("^[a-zA-Z0-9_./\\$-]+$").matches(it) }
+            val cmd = if (safeComp != null) {
+                "am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n \"$safeComp\""
+            } else {
+                "cmd package resolve-activity --brief -c android.intent.category.LAUNCHER \"$packageName\" | tail -n 1 | xargs -r am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n"
+            }
+            val res = execSu(cmd, timeoutMs = 10_000L)
+            if (res.exitCode == 0 && !res.stdout.contains("Error:", ignoreCase = true) && !res.detail.contains("Error:", ignoreCase = true)) {
+                RootActionResult(true, "Запущено")
+            } else {
+                RootActionResult(false, res.detail)
+            }
+        }
+
+    suspend fun allowHomeShortcuts(ownPackageName: String): Boolean = withContext(Dispatchers.IO) {
+        if (!SlotMetaCodec.isValidPackageName(ownPackageName)) return@withContext false
+        val res = execSu(
+            "cmd appops set \"$ownPackageName\" 10017 allow 2>/dev/null || cmd appops set \"$ownPackageName\" \"MIUIOP(10017)\" allow 2>/dev/null || true",
+            timeoutMs = 8_000L,
+        )
+        res.exitCode == 0
+    }
+
     /**
      * Returns true when a previous interrupted restore left staging or rollback dirs behind.
      */

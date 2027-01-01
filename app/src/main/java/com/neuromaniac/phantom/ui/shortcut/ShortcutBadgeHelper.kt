@@ -24,8 +24,13 @@ object ShortcutBadgeHelper {
         badgeColor: Int,
         badgeText: String? = null,
     ): IconCompat {
-        val baseBmp = appIcon?.toBitmap() ?: return IconCompat.createWithResource(context, R.mipmap.ic_launcher)
-        val badged = baseBmp.copy(Bitmap.Config.ARGB_8888, true)
+        val rawBmp = appIcon?.toBitmap() ?: return IconCompat.createWithResource(context, R.mipmap.ic_launcher)
+        val scaled = if (maxOf(rawBmp.width, rawBmp.height) > 192) {
+            Bitmap.createScaledBitmap(rawBmp, 192, 192, true)
+        } else {
+            rawBmp
+        }
+        val badged = scaled.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(badged)
         val minDim = minOf(badged.width, badged.height).toFloat()
         val r = (minDim * (if (!badgeText.isNullOrBlank()) 0.21f else 0.16f)).coerceAtLeast(8f)
@@ -57,7 +62,8 @@ object ShortcutBadgeHelper {
         appName: String,
         appIcon: Drawable?,
         slot: SessionSlotInfo,
-    ): Boolean {
+    ): Boolean = runCatching {
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
         val badgeColor = slot.badgeColor ?: SlotMetaCodec.pickBadgeColor(slot.slotId)
         val icon = buildBadgedIcon(
             context = context,
@@ -71,6 +77,6 @@ object ShortcutBadgeHelper {
             .setIcon(icon)
             .setIntent(ShortcutLaunchActivity.intentForSlot(context, appId, slot.slotId))
             .build()
-        return ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
-    }
+        ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
+    }.getOrDefault(false)
 }

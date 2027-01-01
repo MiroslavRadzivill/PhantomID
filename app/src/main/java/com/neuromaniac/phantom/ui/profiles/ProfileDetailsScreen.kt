@@ -117,9 +117,16 @@ fun ProfileDetailsScreen(
             .setIcon(icon)
             .setIntent(ShortcutLaunchActivity.intentFor(context, p.id))
             .build()
-        val pinned = ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
-        if (!pinned) {
-            scope.launch { snackbarHostState.showSnackbar("Лаунчер не поддерживает закрепление ярлыков") }
+        scope.launch {
+            com.neuromaniac.phantom.data.RootAppController.allowHomeShortcuts(context.packageName)
+            val pinned = runCatching {
+                ShortcutManagerCompat.isRequestPinShortcutSupported(context) &&
+                    ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
+            }.getOrDefault(false)
+            snackbarHostState.showSnackbar(
+                if (pinned) "Ярлык «${p.name}» создан (проверь рабочий стол)"
+                else "Не удалось создать ярлык — проверь право «Ярлыки рабочего стола»",
+            )
         }
     }
 

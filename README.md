@@ -23,11 +23,11 @@
 
 | Asset | Notes |
 | --- | --- |
-| [`PhantomID.apk`](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) | Signed release APK (`v1.6.1`, CI verified) |
+| [`PhantomID.apk`](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) | Signed release APK (`v1.6.2`, CI verified) |
 
 > **Signing certificate SHA-256:** `B9:8B:CA:C7:0D:05:E9:82:2A:70:6C:52:35:C6:1B:3E:19:CF:38:98:CA:65:04:CD:55:6D:4B:F3:08:5E:A1:03` (`CN=Neuromaniac AI`)
 
-1. Download **`PhantomID.apk`** (`v1.6.1`) from [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) and install it.
+1. Download **`PhantomID.apk`** (`v1.6.2`) from [Releases](https://github.com/MiroslavRadzivill/PhantomID/releases/latest) and install it.
 2. Enable **PhantomID** in **LSPosed** and select only the target apps you want to profile.
 3. Configure a preset or custom profile, pin a **color-badged shortcut** (profile or session slot) to your home screen, and force-stop the target app.
 
@@ -39,7 +39,7 @@
 | **Native (`libphantom_native.so`)** | 100% open-source C ELF PLT/GOT hooks for `__system_property_*`, `open`/`openat`/`fopen` virtualization (`/proc/cpuinfo`, `/proc/meminfo`, `/proc/version`, `/sys/devices/soc0/serial_number`), `uname()`, `ioctl(SIOCGIFHWADDR)`, `popen("getprop ...")`, and `AMediaDrm_getProperty*` |
 | **DRM** | `MediaDrm` `deviceUniqueId` and `version` overrides without altering `securityLevel` |
 | **Telephony, VPN & eSIM** | `TelephonyManager`, `ServiceState`, `SubscriptionInfo`, `WifiInfo`, MACs, `hide_vpn` (`TRANSPORT_VPN` / `NET_CAPABILITY_NOT_VPN` / `tun`/`ppp`), `spoof_locale_country`, `hide_wifi_scans`, `spoof_gps_carrier`, `FEATURE_TELEPHONY_EUICC`, `EuiccManager` |
-| **Accounts & Identity Roller** | Zero-repack, zero-extra-RAM **same-FS O(1) `mv` account switching** in `user 0` via global mount namespace (`su -M` / `nsenter` fallback), **1-button "+ Новый аккаунт"** with country picker, live preview & reroll, auto-save on switch, clean-slot switching (never fails on empty slots), deduplicated saves, distinct **color-badged home-screen shortcuts**, on-demand SHA-256 `tar` backups, opt-in `standby-bucket=restricted`, **Profile Audit (`0–100`)**, and **opt-in Pre-Launch Guard (OFF by default)** |
+| **Accounts & Identity Roller** | Zero-repack, zero-extra-RAM **same-FS O(1) `mv` account switching** in `user 0` via global mount namespace (`su -M` / `nsenter` fallback), **1-button "+ Новый аккаунт"** with country picker, live preview & reroll, auto-save on switch, clean-slot switching (never fails on empty slots), deduplicated saves, distinct **color-badged home-screen shortcuts** (auto-enables HyperOS `MIUIOP(10017)`), root `am start` launch fallback, on-demand SHA-256 `tar` backups, opt-in `standby-bucket=restricted`, **Profile Audit (`0–100`)**, and **opt-in Pre-Launch Guard (OFF by default)** |
 | **Isolation & Diagnostics** | Per-app storage sandbox, WebView Shield, sensors, timezone, and live **Channel Diagnostics** with one-tap report copy |
 
 ## 🛠️ Build from Source
@@ -61,6 +61,10 @@ clang --target=aarch64-linux-android31 -shared -fPIC -O2 -Wall \
 ## 🇷🇺 Русский
 
 **PhantomID** — **100% открытый GPL-3.0** модуль **LSPosed (`libxposed` API 102)** без закрытых бинарных ядер: нативный C-движок перехвата ELF PLT/GOT (`libphantom_native.so`, выравнивание 16 KB), песочница хранилища, изоляция WebView и простые **мультиаккаунты с подбором страны/рандома** и **цветными ярлыками на рабочем столе** (без перепаковки APK и без лишних профилей/RAM).
+
+### Что нового в `v1.6.2`
+- **Надёжный запуск «Открыть» на HyperOS** — `ProfileLauncher.launch()` теперь запускает целевой `LAUNCHER` через `su -M -c am start` (обходя блокировки HyperOS / `BAL`) с фоллбэком на `context.startActivity`.
+- **Авто-разрешение ярлыков на HyperOS (`MIUIOP(10017)`)** — при нажатии «Ярлык» модуль автоматически включает право создания ярлыков через `cmd appops set <pkg> 10017 allow` (и масштабирует иконку до `192 px`).
 
 ### Что нового в `v1.6.1`
 - **Фикс кнопки «Открыть» в экране «Аккаунты»** — `launchTarget()` теперь всегда получает актуальный профиль через `ensureAppProfile` (ранее тихо выходил, если `profile` StateFlow не был подписан на этом экране) и показывает понятную ошибку при любом сбое запуска.
