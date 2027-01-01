@@ -20,8 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.neuromaniac.phantom.R
 import com.neuromaniac.phantom.data.ProcessSyncState
 import com.neuromaniac.phantom.data.StaleProcessDetector
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -46,11 +48,11 @@ internal fun ProcessSyncBanner(
         is ProcessSyncState.Stale -> {
             val age = StaleProcessDetector.formatAgeShort(state.ageBehindMs)
             val procLabel = if (state.totalCount > 1) {
-                "Устарело процессов: ${state.staleCount} из ${state.totalCount}"
+                stringResource(R.string.sync_stale_count_fmt, state.staleCount, state.totalCount)
             } else {
-                "Процесс запущен до смены профиля"
+                stringResource(R.string.sync_stale_single)
             }
-            val verSuffix = state.configVersion?.let { " • конфиг v$it" }.orEmpty()
+            val verSuffix = state.configVersion?.let { stringResource(R.string.sync_cfg_ver_fmt, it) }.orEmpty()
             Surface(
                 color = Color(0xFFEF4444).copy(alpha = 0.12f),
                 shape = RoundedCornerShape(14.dp),
@@ -61,7 +63,7 @@ internal fun ProcessSyncBanner(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Filled.Warning,
-                            contentDescription = "Процесс устарел",
+                            contentDescription = stringResource(R.string.sync_stale_title),
                             tint = Color(0xFFEF4444),
                             modifier = Modifier.size(20.dp),
                         )
@@ -74,18 +76,18 @@ internal fun ProcessSyncBanner(
                                 color = Color(0xFFEF4444),
                             )
                             Text(
-                                text = "Приложение всё ещё держит старый конфиг$verSuffix",
+                                text = stringResource(R.string.sync_stale_body_fmt, verSuffix),
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         }
                         IconButton(onClick = onRefresh, enabled = !isBusy) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Проверить снова")
+                            Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.sync_check_again))
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     TextButton(
-                        text = "Перезапустить процесс",
+                        text = stringResource(R.string.sync_restart_proc),
                         onClick = onRestart,
                         enabled = !isBusy,
                         colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -106,20 +108,20 @@ internal fun ProcessSyncBanner(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Filled.Warning,
-                            contentDescription = "Незавершённое восстановление слота",
+                            contentDescription = stringResource(R.string.sync_incomplete_title),
                             tint = Color(0xFFF59E0B),
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Остались следы прерванного восстановления слота",
+                                text = stringResource(R.string.sync_incomplete_sub),
                                 style = MiuixTheme.textStyles.footnote1,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFFF59E0B),
                             )
                             Text(
-                                text = "Найдены .restore_tmp / .rollback_tmp — проверьте слоты перед запуском.",
+                                text = stringResource(R.string.sync_incomplete_body),
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
@@ -128,13 +130,13 @@ internal fun ProcessSyncBanner(
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(
-                            text = "Открыть слоты",
+                            text = stringResource(R.string.spoof_open_slots),
                             onClick = onOpenSlots,
                             colors = ButtonDefaults.textButtonColorsPrimary(),
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(
-                            text = "Остановить",
+                            text = stringResource(R.string.btn_stop),
                             onClick = onRestart,
                             enabled = !isBusy,
                             modifier = Modifier.weight(1f),
@@ -146,11 +148,15 @@ internal fun ProcessSyncBanner(
 
         is ProcessSyncState.Fresh -> {
             val verText = state.configVersion?.let { " • v$it" }.orEmpty()
-            val procText = if (state.processCount > 1) "${state.processCount} проц." else "1 проц."
+            val procText = if (state.processCount > 1) {
+                stringResource(R.string.sync_procs_many_fmt, state.processCount)
+            } else {
+                stringResource(R.string.sync_procs_one)
+            }
             CompactStatusRow(
                 icon = Icons.Filled.CheckCircle,
                 tint = Color(0xFF10B981),
-                text = "Синхронизировано ($procText, свежий запуск)$verText",
+                text = stringResource(R.string.sync_synced_fmt, procText, verText),
                 isBusy = isBusy,
                 onRefresh = onRefresh,
                 modifier = modifier,
@@ -162,7 +168,7 @@ internal fun ProcessSyncBanner(
             CompactStatusRow(
                 icon = Icons.Filled.CheckCircle,
                 tint = Color(0xFF10B981),
-                text = "Процесс остановлен — применится при запуске$verText",
+                text = stringResource(R.string.sync_stopped_fmt, verText),
                 isBusy = isBusy,
                 onRefresh = onRefresh,
                 modifier = modifier,
@@ -173,7 +179,7 @@ internal fun ProcessSyncBanner(
             CompactStatusRow(
                 icon = Icons.Filled.Info,
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                text = "Статус процесса недоступен: ${state.reason}",
+                text = stringResource(R.string.sync_unavail_fmt, state.reason),
                 isBusy = isBusy,
                 onRefresh = onRefresh,
                 modifier = modifier,
@@ -193,7 +199,7 @@ internal fun ProcessSyncBanner(
                     CircularProgressIndicator(modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "Проверка синхронизации процесса…",
+                        text = stringResource(R.string.sync_checking),
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -232,7 +238,7 @@ private fun CompactStatusRow(
             IconButton(onClick = onRefresh, enabled = !isBusy) {
                 Icon(
                     imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Обновить статус процесса",
+                    contentDescription = stringResource(R.string.sync_refresh),
                     modifier = Modifier.size(18.dp),
                 )
             }

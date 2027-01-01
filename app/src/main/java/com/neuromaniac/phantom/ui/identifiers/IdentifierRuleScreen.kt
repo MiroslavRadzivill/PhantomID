@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -27,6 +28,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.neuromaniac.phantom.PrivacyKitApplication
+import com.neuromaniac.phantom.R
 import com.neuromaniac.phantom.data.model.IdentifierCatalog
 import com.neuromaniac.phantom.data.model.IdentifierRuleType
 import top.yukonga.miuix.kmp.basic.Icon
@@ -63,7 +65,7 @@ fun IdentifierRuleScreen(
                 title = item.label,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.btn_back))
                     }
                 },
             )
@@ -72,7 +74,7 @@ fun IdentifierRuleScreen(
         LazyColumn(modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding())) {
             item {
                 Text(
-                    text = "Выберите поведение для этого идентификатора",
+                    text = stringResource(R.string.id_rule_hint),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 )

@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.neuromaniac.phantom.PrivacyKitApplication
+import com.neuromaniac.phantom.R
 import com.neuromaniac.phantom.data.model.CarrierProfiles
 import com.neuromaniac.phantom.data.model.CarrierSpec
 import com.neuromaniac.phantom.data.model.DevicePresetSpec
@@ -174,7 +176,7 @@ fun AppSpoofScreen(
     fun copyToClipboard(label: String, value: String) {
         val cm = context.getSystemService(ClipboardManager::class.java)
         cm?.setPrimaryClip(ClipData.newPlainText(label, value))
-        notify("Скопировано: $label")
+        notify(context.getString(R.string.spoof_copied_fmt, label))
     }
 
     val currentProfile = profile
@@ -212,10 +214,10 @@ fun AppSpoofScreen(
                     Spacer(Modifier.height(8.dp))
                 }
                 val options = listOf(
-                    IdentifierRuleType.STATIC to "Фиксированное (значение ниже)",
-                    IdentifierRuleType.CUSTOM to "Своё значение (не менять)",
-                    IdentifierRuleType.RANDOM_PER_LAUNCH to "Авто (новый при каждом запуске)",
-                    IdentifierRuleType.REAL to "Реальное (не подменять)",
+                    IdentifierRuleType.STATIC to stringResource(R.string.spoof_mode_static_desc),
+                    IdentifierRuleType.CUSTOM to stringResource(R.string.spoof_mode_custom_desc),
+                    IdentifierRuleType.RANDOM_PER_LAUNCH to stringResource(R.string.spoof_mode_auto_desc),
+                    IdentifierRuleType.REAL to stringResource(R.string.spoof_mode_real_desc),
                 )
                 options.forEach { (rule, label) ->
                     RadioButtonPreference(
@@ -260,23 +262,23 @@ fun AppSpoofScreen(
                         IconButton(
                             onClick = { if (draftValue.isNotBlank()) copyToClipboard(activeEdit.label, draftValue) },
                         ) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = "Копировать")
+                            Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.btn_copy))
                         }
                         IconButton(onClick = { draftValue = viewModel.previewSingleValue(activeEdit.key) }) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Случайное значение")
+                            Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.btn_random_value))
                         }
                     }
                 }
 
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
-                    TextButton(text = "Отмена", onClick = { editingItem = null }, modifier = Modifier.weight(1f))
+                    TextButton(text = stringResource(R.string.btn_cancel), onClick = { editingItem = null }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     TextButton(
-                        text = "Сохранить",
+                        text = stringResource(R.string.btn_save),
                         onClick = {
                             viewModel.updateFieldRuleAndValue(activeEdit.key, selectedRule, draftValue)
                             editingItem = null
-                            notify("Сохранено: ${activeEdit.label}")
+                            notify(context.getString(R.string.spoof_saved_fmt, activeEdit.label))
                         },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -291,7 +293,7 @@ fun AppSpoofScreen(
         OverlayDialog(
             show = true,
             onDismissRequest = { showPresetsDialog = false },
-            title = "Выбрать модель устройства",
+            title = stringResource(R.string.spoof_pick_device_title),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 LazyColumn(modifier = Modifier.height(340.dp)) {
@@ -303,7 +305,7 @@ fun AppSpoofScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                TextButton(text = "Закрыть", onClick = { showPresetsDialog = false }, modifier = Modifier.fillMaxWidth())
+                TextButton(text = stringResource(R.string.btn_close), onClick = { showPresetsDialog = false }, modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -313,11 +315,11 @@ fun AppSpoofScreen(
         OverlayDialog(
             show = true,
             onDismissRequest = { showCarriersDialog = false },
-            title = "Регион и оператор SIM",
+            title = stringResource(R.string.spoof_sim_title),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Автоматически согласует MCC/MNC сети и SIM, IMSI, ICCID (Luhn) и номер телефона.",
+                    text = stringResource(R.string.spoof_sim_desc),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -327,7 +329,7 @@ fun AppSpoofScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Синхронизировать часовой пояс",
+                        text = stringResource(R.string.spoof_sync_tz),
                         style = MiuixTheme.textStyles.body2,
                         modifier = Modifier.weight(1f),
                     )
@@ -352,7 +354,7 @@ fun AppSpoofScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                TextButton(text = "Закрыть", onClick = { showCarriersDialog = false }, modifier = Modifier.fillMaxWidth())
+                TextButton(text = stringResource(R.string.btn_close), onClick = { showCarriersDialog = false }, modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -362,11 +364,11 @@ fun AppSpoofScreen(
         OverlayDialog(
             show = true,
             onDismissRequest = { showQuickSaveDialog = false },
-            title = "Сохранить текущий аккаунт",
+            title = stringResource(R.string.spoof_save_slot_title),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Сохранит данные входа и текущие ID устройства в слот.",
+                    text = stringResource(R.string.spoof_save_slot_desc),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -379,10 +381,10 @@ fun AppSpoofScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    TextButton(text = "Отмена", onClick = { showQuickSaveDialog = false }, modifier = Modifier.weight(1f))
+                    TextButton(text = stringResource(R.string.btn_cancel), onClick = { showQuickSaveDialog = false }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     TextButton(
-                        text = "Сохранить",
+                        text = stringResource(R.string.btn_save),
                         onClick = {
                             val title = quickSaveName
                             showQuickSaveDialog = false
@@ -402,7 +404,7 @@ fun AppSpoofScreen(
                 title = viewModel.appInfo.name,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.btn_back))
                     }
                 },
                 actions = {
@@ -410,13 +412,13 @@ fun AppSpoofScreen(
                         onClick = { viewModel.refreshAllAndApply(context, ::notify) },
                         enabled = !isBusy && currentProfile != null,
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Новый образ")
+                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.spoof_new_identity))
                     }
                     IconButton(
                         onClick = { viewModel.launchTarget(context, ::notify) },
                         enabled = currentProfile != null,
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "Открыть")
+                        Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.btn_open))
                     }
                 },
             )
@@ -442,23 +444,23 @@ fun AppSpoofScreen(
         val isCarrierRandom = (currentProfile.identifierRules["sim_operator"] ?: IdentifierRuleType.STATIC) == IdentifierRuleType.RANDOM_PER_LAUNCH
 
         val modelLabel = if (isModelRandom) {
-            "Случайная модель"
+            stringResource(R.string.spoof_random_model)
         } else {
             listOfNotNull(
                 currentProfile.customDeviceManufacturer ?: currentProfile.identifierValues["build_manufacturer"],
                 currentProfile.customDeviceName ?: currentProfile.identifierValues["build_model"],
-            ).joinToString(" ").ifBlank { "Не задано" }
+            ).joinToString(" ").ifBlank { stringResource(R.string.spoof_not_set) }
         }
         val opCode = currentProfile.identifierValues["sim_operator"].orEmpty()
             .ifBlank { currentProfile.identifierValues["network_operator"].orEmpty() }
         val currentCarrier = CarrierProfiles.byOpCode(opCode)
         val carrierText = if (isCarrierRandom) {
-            "Случайная SIM"
+            stringResource(R.string.spoof_random_sim)
         } else {
-            currentCarrier?.shortLabel ?: opCode.ifBlank { "SIM не задана" }
+            currentCarrier?.shortLabel ?: opCode.ifBlank { stringResource(R.string.spoof_sim_not_set) }
         }
         val isAndroidIdRandom = (currentProfile.identifierRules["android_id"] ?: IdentifierRuleType.STATIC) == IdentifierRuleType.RANDOM_PER_LAUNCH
-        val androidIdShort = if (isAndroidIdRandom) "авто" else (currentProfile.identifierValues["android_id"]?.take(8) ?: "—")
+        val androidIdShort = if (isAndroidIdRandom) stringResource(R.string.spoof_auto_short).lowercase() else (currentProfile.identifierValues["android_id"]?.take(8) ?: "—")
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding()).navigationBarsPadding(),
@@ -478,10 +480,10 @@ fun AppSpoofScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(viewModel.appInfo.name, style = MiuixTheme.textStyles.title4, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 val statusText = when {
-                                    !connected -> "LSPosed не активен"
-                                    !inScope && isEnabled -> "Нажмите, чтобы добавить в Scope"
-                                    isEnabled -> "Подмена активна • Scope OK"
-                                    else -> "Подмена выключена"
+                                    !connected -> stringResource(R.string.spoof_scope_inactive)
+                                    !inScope && isEnabled -> stringResource(R.string.spoof_scope_tap)
+                                    isEnabled -> stringResource(R.string.spoof_scope_ok)
+                                    else -> stringResource(R.string.spoof_scope_off)
                                 }
                                 Text(
                                     text = statusText,
@@ -509,7 +511,7 @@ fun AppSpoofScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "Android ID: ${if (isAndroidIdRandom) "новый при запуске" else "$androidIdShort…"}  •  Слот: ${activeSlot?.title ?: "не выбран"}",
+                                    text = "Android ID: ${if (isAndroidIdRandom) stringResource(R.string.spoof_val_auto) else "$androidIdShort…"}  •  ${stringResource(R.string.spoof_slot_fmt, activeSlot?.title ?: stringResource(R.string.spoof_not_set))}",
                                     style = MiuixTheme.textStyles.footnote2,
                                     fontFamily = FontFamily.Monospace,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -548,14 +550,14 @@ fun AppSpoofScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Рандом при каждом запуске",
+                                        text = stringResource(R.string.spoof_rand_title),
                                         style = MiuixTheme.textStyles.body2,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     val randomSubtitle = when {
-                                        isAllRandom -> "Вкл ($randomCount из ${activeRandomizable.size}) • новый при холодном старте"
-                                        randomCount > 0 -> "Частично ($randomCount из ${activeRandomizable.size}) • нажмите, чтобы включить все"
-                                        else -> "Выкл • фиксированные значения"
+                                        isAllRandom -> stringResource(R.string.spoof_rand_all_fmt, randomCount, activeRandomizable.size)
+                                        randomCount > 0 -> stringResource(R.string.spoof_rand_part_fmt, randomCount, activeRandomizable.size)
+                                        else -> stringResource(R.string.spoof_rand_off)
                                     }
                                     Text(
                                         text = randomSubtitle,
@@ -583,7 +585,7 @@ fun AppSpoofScreen(
                                 Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "На каждый холодный запуск: единая связка модель + SIM + ID",
+                                    text = stringResource(R.string.spoof_rand_cold_hint),
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = Color(0xFF10B981),
                                     fontWeight = FontWeight.Medium,
@@ -597,7 +599,7 @@ fun AppSpoofScreen(
                                 Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "Профиль согласован (SIM, IMEI, Bluetooth)",
+                                    text = stringResource(R.string.spoof_audit_ok),
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = Color(0xFF10B981),
                                     fontWeight = FontWeight.Medium,
@@ -615,14 +617,14 @@ fun AppSpoofScreen(
                                         Icon(Icons.Filled.Warning, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            text = "Найдены расхождения (${issues.size})",
+                                            text = stringResource(R.string.spoof_audit_issues_fmt, issues.size),
                                             style = MiuixTheme.textStyles.footnote1,
                                             fontWeight = FontWeight.SemiBold,
                                             color = Color(0xFFF59E0B),
                                             modifier = Modifier.weight(1f),
                                         )
                                         TextButton(
-                                            text = "Починить",
+                                            text = stringResource(R.string.btn_fix),
                                             onClick = { viewModel.fixConsistency(::notify) },
                                             colors = ButtonDefaults.textButtonColorsPrimary(),
                                         )
@@ -636,7 +638,7 @@ fun AppSpoofScreen(
                                     }
                                     if (issues.size > 3) {
                                         Text(
-                                            text = "…и ещё ${issues.size - 3}",
+                                            text = stringResource(R.string.spoof_and_more_fmt, issues.size - 3),
                                             style = MiuixTheme.textStyles.footnote2,
                                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                         )
@@ -654,9 +656,9 @@ fun AppSpoofScreen(
                             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                if (isBusy) "Обновление…"
-                                else if (autoClear) "Новый образ + Сброс данных"
-                                else "Новый образ + Стоп",
+                                if (isBusy) stringResource(R.string.spoof_updating)
+                                else if (autoClear) stringResource(R.string.spoof_reincarnate_wipe)
+                                else stringResource(R.string.spoof_reincarnate_stop),
                             )
                         }
 
@@ -665,7 +667,7 @@ fun AppSpoofScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Стирать данные при новом образе",
+                                text = stringResource(R.string.spoof_wipe_toggle),
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier.weight(1f),
@@ -675,16 +677,16 @@ fun AppSpoofScreen(
 
                         Spacer(Modifier.height(8.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            QuickActionChip(Icons.Filled.Stop, "Стоп", !isBusy, Modifier.weight(1f)) { viewModel.forceStopTarget(::notify) }
-                            QuickActionChip(Icons.Filled.DeleteSweep, "Очистить", !isBusy, Modifier.weight(1f)) { viewModel.clearTargetData(::notify) }
+                            QuickActionChip(Icons.Filled.Stop, stringResource(R.string.btn_stop), !isBusy, Modifier.weight(1f)) { viewModel.forceStopTarget(::notify) }
+                            QuickActionChip(Icons.Filled.DeleteSweep, stringResource(R.string.btn_clear), !isBusy, Modifier.weight(1f)) { viewModel.clearTargetData(::notify) }
                             QuickActionChip(
                                 Icons.Filled.Bookmarks,
-                                if (slots.isEmpty()) "Слоты" else "Слоты (${slots.size})",
+                                if (slots.isEmpty()) stringResource(R.string.spoof_slots_label) else stringResource(R.string.spoof_slots_fmt, slots.size),
                                 !isBusy,
                                 Modifier.weight(1.1f),
                                 onOpenSlots,
                             )
-                            QuickActionChip(Icons.Filled.PlayArrow, "Открыть", !isBusy, Modifier.weight(1f)) { viewModel.launchTarget(context, ::notify) }
+                            QuickActionChip(Icons.Filled.PlayArrow, stringResource(R.string.btn_open), !isBusy, Modifier.weight(1f)) { viewModel.launchTarget(context, ::notify) }
                         }
                     }
                 }
@@ -711,8 +713,8 @@ fun AppSpoofScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     Row(modifier = Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ModeTab("Простой", !expertMode, Modifier.weight(1f)) { expertMode = false }
-                        ModeTab("Эксперт (${IdentifierCatalog.allItems.size})", expertMode, Modifier.weight(1f)) { expertMode = true }
+                        ModeTab(stringResource(R.string.spoof_tab_simple), !expertMode, Modifier.weight(1f)) { expertMode = false }
+                        ModeTab(stringResource(R.string.spoof_tab_expert_fmt, IdentifierCatalog.allItems.size), expertMode, Modifier.weight(1f)) { expertMode = true }
                     }
                 }
             }
@@ -721,10 +723,10 @@ fun AppSpoofScreen(
                 // SIMPLE MODE: 5 clean cards
                 item {
                     SimpleSectionCard(
-                        title = "1. Устройство",
-                        subtitle = "$modelLabel • ${currentProfile.identifierValues["ram_mb"]?.toIntOrNull()?.div(1024) ?: "—"} ГБ ОЗУ • ${currentProfile.identifierValues["gl_renderer"].orEmpty().ifBlank { "—" }}",
+                        title = stringResource(R.string.spoof_sec_device),
+                        subtitle = "$modelLabel • ${currentProfile.identifierValues["ram_mb"]?.toIntOrNull()?.div(1024)?.toString() ?: "—"} GB RAM • ${currentProfile.identifierValues["gl_renderer"].orEmpty().ifBlank { "—" }}",
                         detail = "IMEI: ${currentProfile.identifierValues["imei"].orEmpty().ifBlank { "—" }}",
-                        actionLabel = "Выбрать",
+                        actionLabel = stringResource(R.string.btn_select),
                         onAction = { showPresetsDialog = true },
                     )
                 }
@@ -734,12 +736,12 @@ fun AppSpoofScreen(
                     val iccid = currentProfile.identifierValues["iccid"].orEmpty()
                     val phone = currentProfile.identifierValues["phone_number"].orEmpty()
                     SimpleSectionCard(
-                        title = "2. Регион и SIM-карта",
-                        subtitle = currentCarrier?.fullLabel ?: "Код оператора: ${opCode.ifBlank { "—" }}",
-                        detail = "Тел: $phone\nIMSI: $imsi • ICCID: ${iccid.take(10)}…",
-                        actionLabel = "Выбрать",
+                        title = stringResource(R.string.spoof_sec_sim),
+                        subtitle = currentCarrier?.fullLabel ?: stringResource(R.string.spoof_op_code_fmt, opCode.ifBlank { "—" }),
+                        detail = "Tel: $phone\nIMSI: $imsi • ICCID: ${iccid.take(10)}…",
+                        actionLabel = stringResource(R.string.btn_select),
                         onAction = { showCarriersDialog = true },
-                        secondaryLabel = "Обновить SIM",
+                        secondaryLabel = stringResource(R.string.spoof_refresh_sim),
                         onSecondary = { viewModel.regenerateSimGroup(::notify) },
                     )
                 }
@@ -748,12 +750,12 @@ fun AppSpoofScreen(
                     val wifiMac = currentProfile.identifierValues["wifi_mac"].orEmpty()
                     val btName = currentProfile.identifierValues["bt_name"].orEmpty()
                     SimpleSectionCard(
-                        title = "3. Идентификаторы и сеть",
+                        title = stringResource(R.string.spoof_sec_ids),
                         subtitle = "Android ID: $androidIdShort… • BT: $btName",
                         detail = "Wi-Fi MAC: $wifiMac",
-                        actionLabel = "Новые ID",
+                        actionLabel = stringResource(R.string.spoof_new_ids),
                         onAction = { viewModel.regenerateIdsGroup(::notify) },
-                        secondaryLabel = "Новая сеть",
+                        secondaryLabel = stringResource(R.string.spoof_new_net),
                         onSecondary = { viewModel.regenerateNetworkGroup(::notify) },
                     )
                 }
@@ -771,7 +773,7 @@ fun AppSpoofScreen(
                     ) {
                         Column(modifier = Modifier.padding(vertical = 8.dp)) {
                             Text(
-                                text = "4. Защита и изоляция",
+                                text = stringResource(R.string.spoof_sec_guard),
                                 style = MiuixTheme.textStyles.body2,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -807,12 +809,12 @@ fun AppSpoofScreen(
 
                 item {
                     SimpleSectionCard(
-                        title = "5. Слоты аккаунтов (${slots.size})",
-                        subtitle = activeSlot?.let { "Сейчас активен: ${it.title}" } ?: "Нет активного слота — можно сохранить текущий вход",
-                        detail = "Сохраняет данные приложения вместе с ID устройства для переключения в 1 тап.",
-                        actionLabel = "Открыть слоты",
+                        title = stringResource(R.string.spoof_sec_slots_fmt, slots.size),
+                        subtitle = if (activeSlot != null) stringResource(R.string.spoof_slot_active_fmt, activeSlot.title) else stringResource(R.string.spoof_slot_none),
+                        detail = stringResource(R.string.spoof_slot_hint),
+                        actionLabel = stringResource(R.string.spoof_open_slots),
                         onAction = onOpenSlots,
-                        secondaryLabel = "Сохранить текущий",
+                        secondaryLabel = stringResource(R.string.spoof_save_current),
                         onSecondary = { showQuickSaveDialog = true },
                     )
                 }
@@ -828,15 +830,15 @@ fun AppSpoofScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Включено: $activeFields / $totalFields",
+                            text = stringResource(R.string.spoof_enabled_fmt, activeFields, totalFields),
                             style = MiuixTheme.textStyles.footnote1,
                             fontWeight = FontWeight.Medium,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(text = "Все вкл", onClick = { viewModel.setAllFieldsEnabled(true, ::notify) })
+                        TextButton(text = stringResource(R.string.btn_all_on), onClick = { viewModel.setAllFieldsEnabled(true, ::notify) })
                         Spacer(Modifier.width(4.dp))
-                        TextButton(text = "Снять все", onClick = { viewModel.setAllFieldsEnabled(false, ::notify) })
+                        TextButton(text = stringResource(R.string.btn_clear_all), onClick = { viewModel.setAllFieldsEnabled(false, ::notify) })
                     }
                 }
 
@@ -890,9 +892,9 @@ fun AppSpoofScreen(
                             val isRandomPerLaunch = rule == IdentifierRuleType.RANDOM_PER_LAUNCH
                             val hasIssue = item.key in issueKeys
                             val displayValue = when {
-                                !isSpoofed -> "Выкл (реальное)"
-                                isRandomPerLaunch -> "Новый при каждом запуске"
-                                else -> stored.ifBlank { "Не задано — нажмите ↻" }
+                                !isSpoofed -> stringResource(R.string.spoof_val_real)
+                                isRandomPerLaunch -> stringResource(R.string.spoof_val_auto)
+                                else -> stored.ifBlank { stringResource(R.string.spoof_val_empty) }
                             }
                             SpoofFieldRow(
                                 label = item.label,
@@ -1061,7 +1063,7 @@ private fun SpoofFieldRow(
                 ) {
                     if (isSpoofed) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Check, contentDescription = "Активно", tint = MiuixTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.spoof_active_badge), tint = MiuixTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
@@ -1105,7 +1107,7 @@ private fun SpoofFieldRow(
                     modifier = Modifier.clickable(onClick = onToggleRandomMode).padding(end = 2.dp),
                 ) {
                     Text(
-                        text = if (isRandomPerLaunch) "Авто" else "Фикс",
+                        text = if (isRandomPerLaunch) stringResource(R.string.spoof_auto_short) else stringResource(R.string.spoof_static_short),
                         style = MiuixTheme.textStyles.footnote2,
                         fontWeight = FontWeight.Medium,
                         color = if (isRandomPerLaunch) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -1114,7 +1116,7 @@ private fun SpoofFieldRow(
                 }
             }
             IconButton(onClick = onRandomizeClick) {
-                Icon(Icons.Filled.Refresh, contentDescription = "Обновить значение", tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.spoof_refresh_val), tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
             }
         }
     }
@@ -1134,7 +1136,7 @@ private fun PresetRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text("${preset.manufacturer} ${preset.model}", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
                 Text(
-                    text = "${preset.device} • Android ${preset.androidVersion} • ${preset.ramMb / 1024} ГБ • ${preset.glRenderer}",
+                    text = "${preset.device} • Android ${preset.androidVersion} • ${preset.ramMb / 1024} GB • ${preset.glRenderer}",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,

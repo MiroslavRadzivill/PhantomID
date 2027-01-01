@@ -10,10 +10,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.neuromaniac.phantom.PrivacyKitApplication
+import com.neuromaniac.phantom.R
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -34,10 +36,10 @@ fun LaunchOptionsScreen(profileId: Long, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             SmallTopAppBar(
-                title = "Параметры запуска",
+                title = stringResource(R.string.launch_opts_title),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.btn_back))
                     }
                 },
             )
@@ -46,8 +48,8 @@ fun LaunchOptionsScreen(profileId: Long, onBack: () -> Unit) {
         LazyColumn(modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding())) {
             item {
                 SwitchPreference(
-                    title = "Мгновенный запуск",
-                    summary = "Пропускать окно подтверждения при запуске профиля",
+                    title = stringResource(R.string.launch_instant_title),
+                    summary = stringResource(R.string.launch_instant_sub),
                     checked = current.skipLaunchConfirmation,
                     onCheckedChange = { viewModel.setSkipConfirmation(current, it) },
                 )

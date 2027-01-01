@@ -14,11 +14,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.neuromaniac.phantom.PrivacyKitApplication
+import com.neuromaniac.phantom.R
 import com.neuromaniac.phantom.ui.components.AppIconBadge
 import com.neuromaniac.phantom.ui.components.SearchField
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -51,10 +53,10 @@ fun ProfilesTabScreen(
     Scaffold(
         topBar = {
             SmallTopAppBar(
-                title = "Профили (${items.size})",
+                title = stringResource(R.string.profs_title_fmt, items.size),
                 actions = {
                     IconButton(onClick = onCreateProfile) {
-                        Icon(Icons.Filled.Add, contentDescription = "Создать профиль")
+                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.profs_create))
                     }
                 },
             )
@@ -66,7 +68,7 @@ fun ProfilesTabScreen(
         ) {
             item {
                 Text(
-                    text = "Активные маскировки приложений. Нажмите, чтобы настроить.",
+                    text = stringResource(R.string.profs_sub),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -76,7 +78,7 @@ fun ProfilesTabScreen(
                 SearchField(
                     value = query,
                     onValueChange = viewModel::onQueryChange,
-                    placeholder = "Поиск профиля...",
+                    placeholder = stringResource(R.string.profs_search_hint),
                 )
             }
             items(items, key = { it.profileId }) { item ->

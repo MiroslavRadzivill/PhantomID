@@ -27,8 +27,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.neuromaniac.phantom.PrivacyKitApplication
+import com.neuromaniac.phantom.R
 import com.neuromaniac.phantom.ui.components.SectionHeader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -76,8 +78,8 @@ fun SettingsScreen(
                     val out = context.contentResolver.openOutputStream(uri) ?: error("Could not open export destination")
                     out.use { it.write(json.toByteArray()) }
                 }
-                showMessage("Профили экспортированы")
-            }.onFailure { showMessage("Ошибка экспорта: ${it.userMessage()}") }
+                showMessage(context.getString(R.string.set_export_ok))
+            }.onFailure { showMessage(context.getString(R.string.set_export_err_fmt, it.userMessage())) }
         }
     }
 
@@ -86,12 +88,12 @@ fun SettingsScreen(
         scope.launch {
             runCatching {
                 val json = withContext(Dispatchers.IO) {
-                    val input = context.contentResolver.openInputStream(uri) ?: error("Не удалось прочитать файл")
+                    val input = context.contentResolver.openInputStream(uri) ?: error(context.getString(R.string.set_read_err))
                     input.use { it.readBytes().decodeToString() }
                 }
                 val count = container.profileRepository.importFromJson(json)
-                showMessage("Импортировано профилей: $count")
-            }.onFailure { showMessage("Ошибка импорта: ${it.userMessage()}") }
+                showMessage(context.getString(R.string.set_import_ok_fmt, count))
+            }.onFailure { showMessage(context.getString(R.string.set_import_err_fmt, it.userMessage())) }
         }
     }
 
@@ -102,13 +104,13 @@ fun SettingsScreen(
     OverlayDialog(
         show = showAbout,
         onDismissRequest = { showAbout = false },
-        title = "Phantom ID",
-        summary = "Версия $versionName\nАвтор: Neuromaniac\nПакет: ${context.packageName}\n\n" +
-            "Продвинутый антидетект и подмена личности устройства через LSPosed API 102 + нативный ELF PLT/GOT движок, изоляцию хранилища, WebView Shield и мульти-слоты сессий.",
+        title = stringResource(R.string.app_name),
+        summary = stringResource(R.string.set_about_meta_fmt, versionName, context.packageName) +
+            stringResource(R.string.set_about_body),
     ) {
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             TextButton(
-                text = "Закрыть",
+                text = stringResource(R.string.btn_close),
                 onClick = { showAbout = false },
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -119,16 +121,16 @@ fun SettingsScreen(
     val preLaunchGuardEnabled by container.appPreferences.preLaunchGuardEnabled.collectAsState(initial = false)
 
     Scaffold(
-        topBar = { SmallTopAppBar(title = "Настройки") },
+        topBar = { SmallTopAppBar(title = stringResource(R.string.nav_settings)) },
         snackbarHost = { SnackbarHost(state = snackbarHostState) },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = innerPadding.calculateTopPadding(), bottom = 16.dp),
         ) {
-            item { SectionHeader("Основные") }
+            item { SectionHeader(stringResource(R.string.set_sec_main)) }
             item {
-                SettingsRow(SettingsEntry(Icons.Filled.Palette, "Оформление", "Тема и цвета", onAppearanceClick))
+                SettingsRow(SettingsEntry(Icons.Filled.Palette, stringResource(R.string.set_appearance), stringResource(R.string.set_appearance_sub), onAppearanceClick))
             }
             item {
                 top.yukonga.miuix.kmp.preference.SwitchPreference(
@@ -137,33 +139,33 @@ fun SettingsScreen(
                         scope.launch { container.appPreferences.setPreLaunchGuardEnabled(enabled) }
                     },
                     title = "Pre-Launch Guard (VPN)",
-                    summary = "Выкл. по умолчанию. При включении блокирует запуск профиля (с гео/локалью/скрытием VPN), если VPN не активен.",
+                    summary = stringResource(R.string.set_prelaunch_sub),
                 )
             }
             item {
                 SettingsRow(
-                    SettingsEntry(Icons.Filled.FileDownload, "Импорт профилей", "Загрузить профили из JSON") {
+                    SettingsEntry(Icons.Filled.FileDownload, stringResource(R.string.set_import), stringResource(R.string.set_import_sub)) {
                         importProfilesLauncher.launch(arrayOf("application/json"))
                     },
                 )
             }
             item {
                 SettingsRow(
-                    SettingsEntry(Icons.Filled.FileUpload, "Экспорт профилей", "Сохранить профили в JSON") {
+                    SettingsEntry(Icons.Filled.FileUpload, stringResource(R.string.set_export), stringResource(R.string.set_export_sub)) {
                         exportProfilesLauncher.launch("phantom_id_profiles.json")
                     },
                 )
             }
-            item { SectionHeader("Дополнительно") }
+            item { SectionHeader(stringResource(R.string.set_sec_extra)) }
             item {
                 SettingsRow(
-                    SettingsEntry(Icons.Filled.Code, "Для разработчиков", "Пользовательские хуки и отладка", onDeveloperSettingsClick),
+                    SettingsEntry(Icons.Filled.Code, stringResource(R.string.set_dev), stringResource(R.string.set_dev_sub), onDeveloperSettingsClick),
                 )
             }
-            item { SectionHeader("О программе") }
+            item { SectionHeader(stringResource(R.string.set_about)) }
             item {
                 SettingsRow(
-                    SettingsEntry(Icons.Filled.Info, "Phantom ID v$versionName", "Создатель: Neuromaniac") {
+                    SettingsEntry(Icons.Filled.Info, "Phantom ID v$versionName", stringResource(R.string.set_author_sub)) {
                         showAbout = true
                     },
                 )

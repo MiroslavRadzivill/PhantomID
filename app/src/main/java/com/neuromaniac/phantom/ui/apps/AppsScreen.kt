@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.neuromaniac.phantom.PrivacyKitApplication
+import com.neuromaniac.phantom.R
 import com.neuromaniac.phantom.ui.components.AppIconBadge
 import com.neuromaniac.phantom.ui.components.SearchField
 import kotlinx.coroutines.launch
@@ -93,13 +95,13 @@ fun AppsScreen(
             if (checked && !approved) {
                 scope.launch {
                     snackbarHostState.showSnackbar(
-                        message ?: "Добавьте ${entry.app.name} в Scope в LSPosed вручную и перезапустите приложение",
+                        message ?: context.getString(R.string.apps_scope_manual, entry.app.name),
                     )
                 }
             } else if (checked && approved) {
                 scope.launch {
                     snackbarHostState.showSnackbar(
-                        "${entry.app.name}: подмена включена, перезапустите приложение",
+                        context.getString(R.string.apps_spoof_enabled, entry.app.name),
                     )
                 }
             }
@@ -126,9 +128,9 @@ fun AppsScreen(
                 item {
                     Text(
                         text = if (connected) {
-                            "● LSPosed активен • Нажмите на приложение для просмотра и подмены всех данных"
+                            stringResource(R.string.apps_lsp_active)
                         } else {
-                            "● Модуль не активен в LSPosed! Включите модуль в LSPosed Manager"
+                            stringResource(R.string.apps_lsp_inactive)
                         },
                         color = if (connected) {
                             MiuixTheme.colorScheme.primary
@@ -166,7 +168,7 @@ fun AppsScreen(
                     SearchField(
                         value = query,
                         onValueChange = viewModel::onQueryChange,
-                        placeholder = "Поиск по названию или пакету...",
+                        placeholder = stringResource(R.string.apps_search_hint),
                     )
                 }
                 item {
@@ -178,6 +180,11 @@ fun AppsScreen(
                     ) {
                         AppFilterMode.entries.forEach { mode ->
                             val selected = filter == mode
+                            val modeLabel = when (mode) {
+                                AppFilterMode.USER -> stringResource(R.string.filter_user)
+                                AppFilterMode.SPOOFED -> stringResource(R.string.filter_active)
+                                AppFilterMode.SYSTEM -> stringResource(R.string.filter_system)
+                            }
                             Surface(
                                 color = if (selected) {
                                     MiuixTheme.colorScheme.primaryContainer
@@ -194,9 +201,9 @@ fun AppsScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     val pillLabel = if (mode == AppFilterMode.SPOOFED) {
-                                        "${mode.label} ($enabledCount)"
+                                        "$modeLabel ($enabledCount)"
                                     } else {
-                                        mode.label
+                                        modeLabel
                                     }
                                     Text(
                                         text = pillLabel,
@@ -217,9 +224,17 @@ fun AppsScreen(
                 }
                 items(apps, key = { it.app.packageName }) { entry ->
                     val summaryText = if (entry.isEnabled) {
-                        val modePart = if (entry.isRandomPerLaunch) "рандом" else "фикс."
+                        val modePart = if (entry.isRandomPerLaunch) {
+                            stringResource(R.string.apps_mode_random)
+                        } else {
+                            stringResource(R.string.apps_mode_static)
+                        }
                         val modelPart = entry.spoofModelLabel
-                        if (modelPart != null) "$modelPart • $modePart" else "Подмена • $modePart"
+                        if (modelPart != null) {
+                            "$modelPart • $modePart"
+                        } else {
+                            stringResource(R.string.apps_spoof_mode_fmt, modePart)
+                        }
                     } else {
                         entry.app.packageName
                     }
@@ -245,7 +260,7 @@ fun AppsScreen(
                             ) {
                                 CompactActionChip(
                                     icon = Icons.Filled.Refresh,
-                                    label = "Сменить ID",
+                                    label = stringResource(R.string.apps_change_id),
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         viewModel.regenerateAppDevice(entry) { msg ->
@@ -255,7 +270,7 @@ fun AppsScreen(
                                 )
                                 CompactActionChip(
                                     icon = Icons.Filled.RestartAlt,
-                                    label = "Перезапуск",
+                                    label = stringResource(R.string.btn_restart),
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         viewModel.restartApp(entry) { msg ->
@@ -265,7 +280,7 @@ fun AppsScreen(
                                 )
                                 CompactActionChip(
                                     icon = Icons.Filled.PlayArrow,
-                                    label = "Открыть",
+                                    label = stringResource(R.string.btn_open),
                                     modifier = Modifier.weight(0.9f),
                                     onClick = {
                                         viewModel.launchApp(entry, context) { msg ->
@@ -284,7 +299,7 @@ fun AppsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                text = "Приложения не найдены",
+                                text = stringResource(R.string.apps_empty),
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         }

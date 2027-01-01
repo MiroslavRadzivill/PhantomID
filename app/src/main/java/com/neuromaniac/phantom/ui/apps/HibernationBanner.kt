@@ -17,8 +17,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.neuromaniac.phantom.R
 import com.neuromaniac.phantom.data.HibernationGuard
 import com.neuromaniac.phantom.data.HibernationSummary
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -49,7 +51,7 @@ internal fun HibernationBanner(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Filled.Warning,
-                    contentDescription = "Auto-reset и архивация",
+                    contentDescription = stringResource(R.string.hib_title),
                     tint = amber,
                     modifier = Modifier.size(20.dp),
                 )
@@ -62,7 +64,7 @@ internal fun HibernationBanner(
                         color = amber,
                     )
                     Text(
-                        text = "Действие выполняется только по нажатию",
+                        text = stringResource(R.string.hib_note),
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -75,7 +77,7 @@ internal fun HibernationBanner(
             ) {
                 if (firstPkg != null) {
                     TextButton(
-                        text = "Настройки",
+                        text = stringResource(R.string.nav_settings),
                         onClick = { onOpenSettings(firstPkg) },
                         enabled = !isBusy,
                         colors = ButtonDefaults.textButtonColors(),
@@ -84,7 +86,7 @@ internal fun HibernationBanner(
                 }
                 if (summary.autoResetPackages.isNotEmpty()) {
                     TextButton(
-                        text = "Снять auto-reset",
+                        text = stringResource(R.string.hib_disable),
                         onClick = onDisableAutoReset,
                         enabled = !isBusy,
                         colors = ButtonDefaults.textButtonColorsPrimary(),

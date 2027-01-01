@@ -10,6 +10,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.neuromaniac.phantom.R
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -44,12 +46,12 @@ import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-private data class BottomTab(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+private data class BottomTab(val route: String, val labelRes: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 private val bottomTabs = listOf(
-    BottomTab(Routes.APPS, "Приложения", Icons.Filled.Apps),
-    BottomTab(Routes.PROFILES, "Профили", Icons.Filled.Layers),
-    BottomTab(Routes.SETTINGS, "Настройки", Icons.Filled.Settings),
+    BottomTab(Routes.APPS, R.string.nav_apps, Icons.Filled.Apps),
+    BottomTab(Routes.PROFILES, R.string.nav_profiles, Icons.Filled.Layers),
+    BottomTab(Routes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings),
 )
 
 @Composable
@@ -76,7 +78,7 @@ fun PrivacyKitNavHost(navController: NavHostController = rememberNavController()
                                 }
                             },
                             icon = tab.icon,
-                            label = tab.label,
+                            label = stringResource(tab.labelRes),
                         )
                     }
                 }

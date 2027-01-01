@@ -23,8 +23,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.neuromaniac.phantom.PrivacyKitApplication
+import com.neuromaniac.phantom.R
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -58,7 +60,7 @@ fun DeveloperSettingsScreen(onBack: () -> Unit, onCustomHooksClick: () -> Unit) 
                 title = "Developer Settings",
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.btn_back))
                     }
                 },
             )
@@ -86,23 +88,23 @@ fun DeveloperSettingsScreen(onBack: () -> Unit, onCustomHooksClick: () -> Unit) 
                     onClick = onCustomHooksClick,
                 )
             }
-            item { SmallTitle(text = "Диагностика каналов (этот процесс)") }
+            item { SmallTitle(text = stringResource(R.string.dev_diag_title)) }
             item {
                 ArrowPreference(
-                    title = "Обновить срез",
-                    summary = "Перечитать Build, SystemProperties, ядро, eSIM и Widevine",
+                    title = stringResource(R.string.dev_diag_refresh),
+                    summary = stringResource(R.string.dev_diag_refresh_sub),
                     onClick = { refreshTick++ },
                 )
             }
             item {
                 ArrowPreference(
-                    title = "Скопировать отчёт",
-                    summary = "Скопировать все строки диагностики в буфер обмена",
+                    title = stringResource(R.string.dev_diag_copy),
+                    summary = stringResource(R.string.dev_diag_copy_sub),
                     onClick = {
                         val text = diagnostics.joinToString("\n") { "${it.first}: ${it.second}" }
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("PhantomID Diagnostics", text))
-                        scope.launch { snackbarHostState.showSnackbar("Диагностика скопирована") }
+                        scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.dev_diag_copied)) }
                     },
                 )
             }

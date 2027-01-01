@@ -23,8 +23,8 @@ android {
         applicationId = "com.neuromaniac.phantom"
         minSdk = 26
         targetSdk = 37
-        versionCode = 16
-        versionName = "1.6.2"
+        versionCode = 17
+        versionName = "1.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

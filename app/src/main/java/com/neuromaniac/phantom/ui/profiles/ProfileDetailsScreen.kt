@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -41,6 +42,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.neuromaniac.phantom.PrivacyKitApplication
+import com.neuromaniac.phantom.R
 import com.neuromaniac.phantom.data.model.DeviceTemplateCatalog
 import com.neuromaniac.phantom.data.model.Profile
 import com.neuromaniac.phantom.data.model.RandomDevicePresets
@@ -124,8 +126,8 @@ fun ProfileDetailsScreen(
                     ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
             }.getOrDefault(false)
             snackbarHostState.showSnackbar(
-                if (pinned) "Ярлык «${p.name}» создан (проверь рабочий стол)"
-                else "Не удалось создать ярлык — проверь право «Ярлыки рабочего стола»",
+                if (pinned) context.getString(R.string.prof_shortcut_ok_fmt, p.name)
+                else context.getString(R.string.prof_shortcut_err),
             )
         }
     }
@@ -133,14 +135,14 @@ fun ProfileDetailsScreen(
     OverlayDialog(
         show = showClearDataConfirm,
         onDismissRequest = { showClearDataConfirm = false },
-        title = "Очистить данные и сменить на рандом?",
-        summary = "Все данные и кэш приложения ${app.name} будут удалены (через Root), а устройство сменится на рандомное при следующем запуске.",
+        title = stringResource(R.string.prof_wipe_title),
+        summary = stringResource(R.string.prof_wipe_body_fmt, app.name),
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            TextButton(text = "Отмена", onClick = { showClearDataConfirm = false }, modifier = Modifier.weight(1f))
+            TextButton(text = stringResource(R.string.btn_cancel), onClick = { showClearDataConfirm = false }, modifier = Modifier.weight(1f))
             androidx.compose.foundation.layout.Spacer(Modifier.padding(horizontal = 8.dp))
             TextButton(
-                text = "Очистить",
+                text = stringResource(R.string.btn_clear),
                 onClick = {
                     showClearDataConfirm = false
                     viewModel.clearAppDataAndRandomize(current) { _, msg ->
@@ -156,14 +158,14 @@ fun ProfileDetailsScreen(
     OverlayDialog(
         show = showLaunchConfirm,
         onDismissRequest = { showLaunchConfirm = false },
-        title = "Запустить с этим профилем?",
-        summary = "${app.name} откроется с профилем «${current.name}».",
+        title = stringResource(R.string.prof_launch_title),
+        summary = stringResource(R.string.prof_launch_body_fmt, app.name, current.name),
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            TextButton(text = "Отмена", onClick = { showLaunchConfirm = false }, modifier = Modifier.weight(1f))
+            TextButton(text = stringResource(R.string.btn_cancel), onClick = { showLaunchConfirm = false }, modifier = Modifier.weight(1f))
             androidx.compose.foundation.layout.Spacer(Modifier.padding(horizontal = 8.dp))
             TextButton(
-                text = "Запуск",
+                text = stringResource(R.string.btn_launch),
                 onClick = {
                     launchWithErrorHandling(current)
                     showLaunchConfirm = false
@@ -178,15 +180,15 @@ fun ProfileDetailsScreen(
     OverlayDialog(
         show = showRenameDialog,
         onDismissRequest = { showRenameDialog = false },
-        title = "Переименовать профиль",
+        title = stringResource(R.string.prof_rename_title),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             TextField(value = newName, onValueChange = { newName = it }, singleLine = true)
             Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                TextButton(text = "Отмена", onClick = { showRenameDialog = false }, modifier = Modifier.weight(1f))
+                TextButton(text = stringResource(R.string.btn_cancel), onClick = { showRenameDialog = false }, modifier = Modifier.weight(1f))
                 androidx.compose.foundation.layout.Spacer(Modifier.padding(horizontal = 8.dp))
                 TextButton(
-                    text = "Сохранить",
+                    text = stringResource(R.string.btn_save),
                     onClick = {
                         if (newName.isNotBlank()) viewModel.rename(current, newName.trim())
                         showRenameDialog = false
@@ -204,15 +206,15 @@ fun ProfileDetailsScreen(
                 title = "",
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.btn_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { pinShortcut(current) }) {
-                        Icon(Icons.AutoMirrored.Filled.AddToHomeScreen, contentDescription = "На рабочий стол")
+                        Icon(Icons.AutoMirrored.Filled.AddToHomeScreen, contentDescription = stringResource(R.string.prof_pin_home))
                     }
                     IconButton(onClick = { showRenameDialog = true }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Переименовать")
+                        Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.btn_rename))
                     }
                 },
             )
@@ -228,7 +230,7 @@ fun ProfileDetailsScreen(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                 ) {
                     Icon(Icons.Filled.RocketLaunch, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("  Запустить с этим профилем")
+                    Text(stringResource(R.string.prof_launch_with))
                 }
             }
         },
@@ -275,19 +277,19 @@ fun ProfileDetailsScreen(
                     val allRandom = randomizable.isNotEmpty() && randomCount == randomizable.size
                     SettingsRow(
                         icon = Icons.Filled.Shuffle,
-                        title = "Рандом при каждом запуске",
+                        title = stringResource(R.string.spoof_rand_title),
                         value = when {
-                            allRandom -> "Вкл ($randomCount из ${randomizable.size}) • после перезапуска приложения"
-                            randomCount > 0 -> "Частично ($randomCount из ${randomizable.size}) • нажми для всех"
-                            else -> "Выкл • действует после полного перезапуска"
+                            allRandom -> stringResource(R.string.prof_rand_on_fmt, randomCount, randomizable.size)
+                            randomCount > 0 -> stringResource(R.string.prof_rand_part_fmt, randomCount, randomizable.size)
+                            else -> stringResource(R.string.prof_rand_off)
                         },
                         onClick = {
                             val enable = !allRandom
                             viewModel.setRandomPerLaunchEnabled(current, enable)
                             scope.launch {
                                 snackbarHostState.showSnackbar(
-                                    if (enable) "Рандом при каждом холодном запуске включён!"
-                                    else "Значения зафиксированы (STATIC)",
+                                    if (enable) context.getString(R.string.prof_rand_enabled)
+                                    else context.getString(R.string.prof_rand_static),
                                 )
                             }
                         },
@@ -299,16 +301,16 @@ fun ProfileDetailsScreen(
                     }
                     SettingsRow(
                         icon = Icons.Filled.Refresh,
-                        title = "Новое устройство (без очистки данных)",
+                        title = stringResource(R.string.prof_new_dev_title),
                         value = if (staticCount == com.neuromaniac.phantom.data.model.IdentifierCatalog.allItems.size) {
-                            "Сейчас: $friendlyDevice • нажми для смены"
+                            stringResource(R.string.prof_new_dev_cur_fmt, friendlyDevice)
                         } else {
-                            "Сгенерировать новые ID и сохранить без сброса аккаунта"
+                            stringResource(R.string.prof_new_dev_sub)
                         },
                         onClick = {
                             viewModel.regenerateStatic(current)
                             scope.launch {
-                                snackbarHostState.showSnackbar("Сгенерировано и сохранено новое устройство!")
+                                snackbarHostState.showSnackbar(context.getString(R.string.prof_new_dev_ok))
                             }
                         },
                     )
@@ -316,8 +318,8 @@ fun ProfileDetailsScreen(
                 item {
                     SettingsRow(
                         icon = Icons.Filled.DeleteSweep,
-                        title = "Очистить данные и включить рандом",
-                        value = "Сброс кэша/данных (Root) + новые ID при запуске",
+                        title = stringResource(R.string.prof_wipe_btn_title),
+                        value = stringResource(R.string.prof_wipe_btn_sub),
                         iconTint = Color(0xFFEF4444),
                         onClick = { showClearDataConfirm = true },
                     )
@@ -331,16 +333,16 @@ fun ProfileDetailsScreen(
                     }
                     SettingsRow(
                         icon = Icons.Filled.Fingerprint,
-                        title = "Аудит профиля: ${audit.score}/100",
+                        title = stringResource(R.string.prof_audit_score_fmt, audit.score),
                         value = if (audit.warnings.isEmpty()) {
-                            "Противоречий не найдено"
+                            stringResource(R.string.prof_audit_none)
                         } else {
-                            audit.warnings.first() + " (нажми, чтобы выровнять)"
+                            audit.warnings.first() + stringResource(R.string.prof_audit_tap_fix)
                         },
                         iconTint = tint,
                         onClick = {
                             if (audit.warnings.isEmpty()) {
-                                scope.launch { snackbarHostState.showSnackbar("Профиль согласован (${audit.score}/100)") }
+                                scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.prof_audit_ok_fmt, audit.score)) }
                             } else {
                                 viewModel.fixConsistency(current) { msg ->
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
@@ -352,7 +354,7 @@ fun ProfileDetailsScreen(
                 item {
                     SettingsRow(
                         icon = Icons.Filled.Smartphone,
-                        title = "Шаблон устройства",
+                        title = stringResource(R.string.dev_tpl_title),
                         value = friendlyDevice,
                         onClick = { onDeviceTemplateClick(profileId) },
                     )
@@ -360,15 +362,15 @@ fun ProfileDetailsScreen(
                 item {
                     SettingsRow(
                         icon = Icons.Filled.Fingerprint,
-                        title = "Идентификаторы",
-                        value = "Настроено: ${current.configuredIdentifierCount}",
+                        title = stringResource(R.string.ids_title),
+                        value = stringResource(R.string.prof_configured_fmt, current.configuredIdentifierCount),
                         onClick = { onIdentifiersClick(profileId) },
                     )
                 }
                 item {
                     SettingsRow(
                         icon = Icons.Filled.PhoneAndroid,
-                        title = "Приложения профиля",
+                        title = stringResource(R.string.prof_apps_title),
                         value = app.name,
                         onClick = { onAppsUsingProfileClick(current.appId) },
                     )
@@ -376,8 +378,12 @@ fun ProfileDetailsScreen(
                 item {
                     SettingsRow(
                         icon = Icons.Filled.RocketLaunch,
-                        title = "Параметры запуска",
-                        value = if (current.skipLaunchConfirmation) "Мгновенный запуск" else "Подтверждение перед запуском",
+                        title = stringResource(R.string.launch_opts_title),
+                        value = if (current.skipLaunchConfirmation) {
+                            stringResource(R.string.launch_instant_title)
+                        } else {
+                            stringResource(R.string.prof_confirm_launch)
+                        },
                         onClick = { onLaunchOptionsClick(profileId) },
                     )
                 }

@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +57,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.neuromaniac.phantom.PrivacyKitApplication
+import com.neuromaniac.phantom.R
 import com.neuromaniac.phantom.data.SessionSlotInfo
 import com.neuromaniac.phantom.data.SlotMetaCodec
 import com.neuromaniac.phantom.data.model.CarrierProfiles
@@ -129,7 +131,9 @@ fun SlotsScreen(
     var saveUnsavedCurrent by remember { mutableStateOf(true) }
 
     var showSaveCurrentDialog by remember { mutableStateOf(false) }
-    var saveCurrentTitle by remember { mutableStateOf("Основной") }
+    val defaultMainTitle = stringResource(R.string.slot_default_main)
+    val savedBadgeTitle = stringResource(R.string.slot_saved_badge)
+    var saveCurrentTitle by remember { mutableStateOf(defaultMainTitle) }
     var moreTarget by remember { mutableStateOf<SessionSlotInfo?>(null) }
     var renameTarget by remember { mutableStateOf<SessionSlotInfo?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -181,11 +185,11 @@ fun SlotsScreen(
                 showCreateDialog = false
                 rerollTargetSlot = null
             },
-            title = if (targetSlot == null) "Новый аккаунт" else "Новый образ: ${targetSlot.title}",
+            title = if (targetSlot == null) stringResource(R.string.slot_new_account) else stringResource(R.string.slot_new_identity_fmt, targetSlot.title),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Выбери страну или крути рандом — устройство, оператор, таймзона и ID подберутся сразу:",
+                    text = stringResource(R.string.slot_roller_hint),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -196,7 +200,7 @@ fun SlotsScreen(
                 ) {
                     item {
                         CountryChip(
-                            label = "🎲 Любая",
+                            label = stringResource(R.string.slot_country_any),
                             selected = selectedCountryCode == null,
                             onClick = {
                                 selectedCountryCode = null
@@ -271,13 +275,13 @@ fun SlotsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Shuffle,
-                                    contentDescription = "Ещё",
+                                    contentDescription = stringResource(R.string.btn_more),
                                     tint = MiuixTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = "Ещё",
+                                    text = stringResource(R.string.btn_more),
                                     style = MiuixTheme.textStyles.footnote2,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MiuixTheme.colorScheme.onSecondaryContainer,
@@ -290,7 +294,7 @@ fun SlotsScreen(
                 if (targetSlot == null) {
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Название аккаунта:",
+                        text = stringResource(R.string.slot_name_label),
                         style = MiuixTheme.textStyles.footnote1,
                         fontWeight = FontWeight.Medium,
                     )
@@ -308,7 +312,7 @@ fun SlotsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Сохранить текущие данные (${formatBytes(currentAppSizeBytes)}) перед созданием",
+                                text = stringResource(R.string.slot_save_before_fmt, formatBytes(currentAppSizeBytes)),
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier.weight(1f),
@@ -343,11 +347,11 @@ fun SlotsScreen(
                     enabled = !isBusy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (targetSlot == null) "Создать и активировать" else "Применить этот образ")
+                    Text(if (targetSlot == null) stringResource(R.string.slot_create_activate) else stringResource(R.string.slot_apply_identity))
                 }
                 Spacer(Modifier.height(4.dp))
                 TextButton(
-                    text = "Отмена",
+                    text = stringResource(R.string.btn_cancel),
                     onClick = {
                         showCreateDialog = false
                         rerollTargetSlot = null
@@ -362,11 +366,11 @@ fun SlotsScreen(
         OverlayDialog(
             show = true,
             onDismissRequest = { showSaveCurrentDialog = false },
-            title = "Сохранить текущий аккаунт",
+            title = stringResource(R.string.spoof_save_slot_title),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Текущие данные ${viewModel.appInfo.name} (${formatBytes(currentAppSizeBytes)}) станут первым аккаунтом в списке и будут сохраняться автоматически при переключении.",
+                    text = stringResource(R.string.slot_save_first_desc_fmt, viewModel.appInfo.name, formatBytes(currentAppSizeBytes)),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -380,13 +384,13 @@ fun SlotsScreen(
                 Spacer(Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     TextButton(
-                        text = "Отмена",
+                        text = stringResource(R.string.btn_cancel),
                         onClick = { showSaveCurrentDialog = false },
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(10.dp))
                     TextButton(
-                        text = "Сохранить",
+                        text = stringResource(R.string.btn_save),
                         onClick = {
                             val t = saveCurrentTitle
                             showSaveCurrentDialog = false
@@ -412,7 +416,7 @@ fun SlotsScreen(
             ) {
                 MenuActionRow(
                     icon = Icons.Filled.Shuffle,
-                    label = "Сменить образ (страна / рандом)",
+                    label = stringResource(R.string.slot_change_identity),
                     tint = MiuixTheme.colorScheme.primary,
                     onClick = {
                         val t = target
@@ -422,7 +426,7 @@ fun SlotsScreen(
                 )
                 MenuActionRow(
                     icon = Icons.Filled.Save,
-                    label = if (target.storageMode == SlotMetaCodec.STORAGE_HYBRID) "Обновить бэкап .tar" else "Сделать бэкап .tar (SHA-256)",
+                    label = if (target.storageMode == SlotMetaCodec.STORAGE_HYBRID) stringResource(R.string.slot_update_backup) else stringResource(R.string.slot_make_backup),
                     tint = MiuixTheme.colorScheme.onSurface,
                     onClick = {
                         val t = target
@@ -432,7 +436,7 @@ fun SlotsScreen(
                 )
                 MenuActionRow(
                     icon = Icons.Filled.Refresh,
-                    label = "Перезаписать текущими данными",
+                    label = stringResource(R.string.slot_overwrite_cur),
                     tint = MiuixTheme.colorScheme.onSurface,
                     onClick = {
                         val t = target
@@ -442,7 +446,7 @@ fun SlotsScreen(
                 )
                 MenuActionRow(
                     icon = Icons.Filled.Delete,
-                    label = "Удалить аккаунт",
+                    label = stringResource(R.string.slot_delete_account),
                     tint = MiuixTheme.colorScheme.error,
                     onClick = {
                         val t = target
@@ -451,7 +455,7 @@ fun SlotsScreen(
                     },
                 )
                 TextButton(
-                    text = "Закрыть",
+                    text = stringResource(R.string.btn_close),
                     onClick = { moreTarget = null },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -463,7 +467,7 @@ fun SlotsScreen(
         OverlayDialog(
             show = true,
             onDismissRequest = { renameTarget = null },
-            title = "Переименовать",
+            title = stringResource(R.string.btn_rename),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 TextField(
@@ -475,13 +479,13 @@ fun SlotsScreen(
                 Spacer(Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     TextButton(
-                        text = "Отмена",
+                        text = stringResource(R.string.btn_cancel),
                         onClick = { renameTarget = null },
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(10.dp))
                     TextButton(
-                        text = "Сохранить",
+                        text = stringResource(R.string.btn_save),
                         onClick = {
                             val t = target
                             val txt = renameText
@@ -500,24 +504,24 @@ fun SlotsScreen(
         OverlayDialog(
             show = true,
             onDismissRequest = { overwriteTarget = null },
-            title = "Перезаписать «${target.title}»?",
+            title = stringResource(R.string.slot_overwrite_title_fmt, target.title),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Текущие данные приложения и текущие ID перезапишут этот аккаунт.",
+                    text = stringResource(R.string.slot_overwrite_body),
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(Modifier.height(14.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     TextButton(
-                        text = "Отмена",
+                        text = stringResource(R.string.btn_cancel),
                         onClick = { overwriteTarget = null },
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(10.dp))
                     TextButton(
-                        text = "Перезаписать",
+                        text = stringResource(R.string.btn_overwrite),
                         onClick = {
                             val t = target
                             overwriteTarget = null
@@ -535,24 +539,24 @@ fun SlotsScreen(
         OverlayDialog(
             show = true,
             onDismissRequest = { deleteTarget = null },
-            title = "Удалить «${target.title}»?",
+            title = stringResource(R.string.slot_delete_title_fmt, target.title),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Сохранённые данные и образ этого аккаунта будут удалены без возможности восстановления.",
+                    text = stringResource(R.string.slot_delete_body),
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(Modifier.height(14.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     TextButton(
-                        text = "Отмена",
+                        text = stringResource(R.string.btn_cancel),
                         onClick = { deleteTarget = null },
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(10.dp))
                     TextButton(
-                        text = "Удалить",
+                        text = stringResource(R.string.btn_delete),
                         onClick = {
                             val t = target
                             deleteTarget = null
@@ -568,12 +572,12 @@ fun SlotsScreen(
     Scaffold(
         topBar = {
             SmallTopAppBar(
-                title = "Аккаунты • ${viewModel.appInfo.name}",
+                title = stringResource(R.string.slot_screen_title_fmt, viewModel.appInfo.name),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Назад",
+                            contentDescription = stringResource(R.string.btn_back),
                         )
                     }
                 },
@@ -616,14 +620,14 @@ fun SlotsScreen(
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Активен: ${activeSlot.title}",
+                                    text = stringResource(R.string.slot_active_fmt, activeSlot.title),
                                     style = MiuixTheme.textStyles.body2,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "${activeSlot.modelLabel.ifBlank { "Устройство" }} • автосохранение вкл",
+                                    text = "${activeSlot.modelLabel.ifBlank { "Device" }}${stringResource(R.string.slot_autosave_on)}",
                                     style = MiuixTheme.textStyles.footnote2,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     maxLines = 1,
@@ -632,7 +636,7 @@ fun SlotsScreen(
                             }
                             Spacer(Modifier.width(8.dp))
                             TextButton(
-                                text = "Открыть",
+                                text = stringResource(R.string.btn_open),
                                 onClick = { viewModel.launchTarget(context, ::notify) },
                                 colors = ButtonDefaults.textButtonColorsPrimary(),
                             )
@@ -655,12 +659,12 @@ fun SlotsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Управление аккаунтами",
+                                    text = stringResource(R.string.slot_mgmt_title),
                                     style = MiuixTheme.textStyles.subtitle,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "1 активный • 0 МБ лишней RAM • автосохранение при смене",
+                                    text = stringResource(R.string.slot_mgmt_sub),
                                     style = MiuixTheme.textStyles.footnote2,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
@@ -677,7 +681,7 @@ fun SlotsScreen(
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Новый аккаунт (выбрать страну / рандом)")
+                            Text(stringResource(R.string.slot_new_btn))
                         }
                         if (activeSlot == null && currentAppHasData) {
                             Spacer(Modifier.height(8.dp))
@@ -686,7 +690,7 @@ fun SlotsScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 onClick = {
                                     if (!isBusy) {
-                                        saveCurrentTitle = if (slots.isEmpty()) "Основной" else "Сохранённый"
+                                        saveCurrentTitle = if (slots.isEmpty()) defaultMainTitle else savedBadgeTitle
                                         showSaveCurrentDialog = true
                                     }
                                 },
@@ -705,7 +709,7 @@ fun SlotsScreen(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = "Сохранить текущий вход (${formatBytes(currentAppSizeBytes)})",
+                                        text = stringResource(R.string.slot_save_login_fmt, formatBytes(currentAppSizeBytes)),
                                         style = MiuixTheme.textStyles.footnote1,
                                         fontWeight = FontWeight.Medium,
                                         color = MiuixTheme.colorScheme.onSecondaryContainer,
@@ -728,16 +732,13 @@ fun SlotsScreen(
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
-                                text = "Как это работает",
+                                text = stringResource(R.string.slot_how_title),
                                 style = MiuixTheme.textStyles.body2,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "1. Нажми «Новый аккаунт», выбери страну или крути рандом.\n" +
-                                    "2. Нажми «Открыть» и войди внутри приложения.\n" +
-                                    "3. Для переключения просто нажимай «Переключиться» — прошлый аккаунт сохраняется сам.\n" +
-                                    "4. Для быстрого входа с рабочего стола нажми «Ярлык».",
+                                text = stringResource(R.string.slot_how_body),
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
@@ -747,7 +748,7 @@ fun SlotsScreen(
             } else {
                 item {
                     Text(
-                        text = "Мои аккаунты (${slots.size})",
+                        text = stringResource(R.string.slot_list_title_fmt, slots.size),
                         style = MiuixTheme.textStyles.footnote1,
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -772,8 +773,8 @@ fun SlotsScreen(
                                     slot = slot,
                                 )
                                 notify(
-                                    if (ok) "Ярлык «${slot.title}» создан (проверь рабочий стол)"
-                                    else "Не удалось создать ярлык — проверь право «Ярлыки рабочего стола»",
+                                    if (ok) context.getString(R.string.prof_shortcut_ok_fmt, slot.title)
+                                    else context.getString(R.string.prof_shortcut_err),
                                 )
                             }
                         },
@@ -800,12 +801,12 @@ fun SlotsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Ограничить фон",
+                                text = stringResource(R.string.slot_restrict_bg),
                                 style = MiuixTheme.textStyles.body2,
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                text = "standby-bucket: restricted (экономит RAM, может задержать пуши)",
+                                text = stringResource(R.string.slot_restrict_bg_sub),
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
@@ -875,9 +876,9 @@ private fun MenuActionRow(
 }
 
 private fun formatBytes(bytes: Long): String = when {
-    bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f МБ", bytes / (1024.0 * 1024.0))
-    bytes > 0L -> "${(bytes / 1024L).coerceAtLeast(1L)} КБ"
-    else -> "0 КБ"
+    bytes >= 1024L * 1024L -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes > 0L -> "${(bytes / 1024L).coerceAtLeast(1L)} KB"
+    else -> "0 KB"
 }
 
 @Composable
@@ -900,8 +901,8 @@ private fun SlotCard(
     val modeLabel = when (slot.storageMode) {
         SlotMetaCodec.STORAGE_HYBRID -> "FAST+TAR"
         SlotMetaCodec.STORAGE_FAST -> "FAST"
-        SlotMetaCodec.STORAGE_CLEAN -> "ЧИСТЫЙ"
-        SlotMetaCodec.STORAGE_MISSING -> "НЕТ ДАННЫХ"
+        SlotMetaCodec.STORAGE_CLEAN -> stringResource(R.string.slot_badge_clean)
+        SlotMetaCodec.STORAGE_MISSING -> stringResource(R.string.slot_badge_missing)
         else -> "TAR"
     }
     val modeColor = when (slot.storageMode) {
@@ -911,8 +912,8 @@ private fun SlotCard(
         else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
     val sizeText = when {
-        isMissing -> "удали"
-        isClean -> "чистый"
+        isMissing -> stringResource(R.string.btn_delete).lowercase()
+        isClean -> stringResource(R.string.slot_badge_clean).lowercase()
         else -> formatBytes(slot.sizeBytes)
     }
     val dateStr = remember(slot.savedAtMs) {
@@ -982,7 +983,7 @@ private fun SlotCard(
                         shape = RoundedCornerShape(8.dp),
                     ) {
                         Text(
-                            text = "Активен",
+                            text = stringResource(R.string.spoof_active_badge),
                             color = MiuixTheme.colorScheme.primary,
                             style = MiuixTheme.textStyles.footnote2,
                             fontWeight = FontWeight.Medium,
@@ -994,7 +995,7 @@ private fun SlotCard(
 
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "${slot.modelLabel.ifBlank { "Устройство" }} • ${meta.second}",
+                text = "${slot.modelLabel.ifBlank { "Device" }} • ${meta.second}",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -1015,7 +1016,7 @@ private fun SlotCard(
                 if (meta.third > 0) {
                     Icon(
                         imageVector = Icons.Filled.Warning,
-                        contentDescription = "Есть расхождения",
+                        contentDescription = stringResource(R.string.slot_has_issues),
                         tint = Color(0xFFF59E0B),
                         modifier = Modifier.size(14.dp),
                     )
@@ -1045,7 +1046,7 @@ private fun SlotCard(
                             Icon(Icons.Filled.Delete, contentDescription = null, tint = MiuixTheme.colorScheme.error, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Удалить пустой слот",
+                                text = stringResource(R.string.slot_delete_empty),
                                 color = MiuixTheme.colorScheme.error,
                                 style = MiuixTheme.textStyles.body2,
                                 fontWeight = FontWeight.Medium,
@@ -1061,7 +1062,7 @@ private fun SlotCard(
                     ) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Открыть")
+                        Text(stringResource(R.string.btn_open))
                     }
                 }
                 else -> {
@@ -1072,7 +1073,7 @@ private fun SlotCard(
                     ) {
                         Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Переключиться")
+                        Text(stringResource(R.string.btn_switch))
                     }
                 }
             }
@@ -1085,7 +1086,7 @@ private fun SlotCard(
                 ) {
                     SlotActionButton(
                         icon = Icons.Filled.Home,
-                        label = "Ярлык",
+                        label = stringResource(R.string.btn_shortcut),
                         tint = MiuixTheme.colorScheme.primary,
                         enabled = enabled,
                         modifier = Modifier.weight(1f),
@@ -1093,7 +1094,7 @@ private fun SlotCard(
                     )
                     SlotActionButton(
                         icon = Icons.Filled.Edit,
-                        label = "Имя",
+                        label = stringResource(R.string.btn_rename),
                         tint = MiuixTheme.colorScheme.onSurface,
                         enabled = enabled,
                         modifier = Modifier.weight(0.9f),
@@ -1101,7 +1102,7 @@ private fun SlotCard(
                     )
                     SlotActionButton(
                         icon = Icons.Filled.MoreHoriz,
-                        label = "Ещё",
+                        label = stringResource(R.string.btn_more),
                         tint = MiuixTheme.colorScheme.onSurface,
                         enabled = enabled,
                         modifier = Modifier.weight(0.9f),

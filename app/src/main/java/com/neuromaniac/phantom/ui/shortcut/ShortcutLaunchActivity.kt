@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.neuromaniac.phantom.PrivacyKitApplication
+import com.neuromaniac.phantom.R
 import com.neuromaniac.phantom.data.RootAppController
 import com.neuromaniac.phantom.data.SlotMetaCodec
 import kotlinx.coroutines.flow.first
@@ -29,14 +30,14 @@ class ShortcutLaunchActivity : ComponentActivity() {
 
         if (!appId.isNullOrBlank() && !slotId.isNullOrBlank()) {
             if (!SlotMetaCodec.isValidPackageName(appId) || !SlotMetaCodec.isValidSlotId(slotId)) {
-                Toast.makeText(this, "Некорректный ярлык слота", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.shortcut_invalid), Toast.LENGTH_SHORT).show()
                 finish()
                 return
             }
             lifecycleScope.launch {
                 val slot = RootAppController.getSlot(appId, slotId)
                 if (slot == null) {
-                    Toast.makeText(this@ShortcutLaunchActivity, "Слот больше не существует", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@ShortcutLaunchActivity, getString(R.string.shortcut_missing), Toast.LENGTH_SHORT).show()
                     finish()
                     return@launch
                 }
