@@ -21,7 +21,7 @@ class AppContainer(context: Context) {
     val xposedServiceConnection = XposedServiceConnection()
     val profileRepository = ProfileRepository(database, xposedServiceConnection, appPreferences)
     val appRepository = AppRepository(profileRepository, appResolver)
-    val profileLauncher = ProfileLauncher(profileRepository)
+    val profileLauncher = ProfileLauncher(profileRepository, appPreferences)
 
     init {
         xposedServiceConnection.onBind = {

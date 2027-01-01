@@ -20,6 +20,7 @@ class AppPreferences(private val context: Context) {
         val PROFILE_ORGANIZATION_ENABLED = booleanPreferencesKey("profile_organization_enabled")
         val CUSTOM_HOOKS_JSON = stringPreferencesKey("custom_hooks_json")
         val AUTO_CLEAR_ON_REFRESH = booleanPreferencesKey("auto_clear_on_refresh")
+        val PRE_LAUNCH_GUARD_ENABLED = booleanPreferencesKey("pre_launch_guard_enabled")
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
@@ -68,6 +69,14 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAutoClearOnRefresh(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_CLEAR_ON_REFRESH] = enabled }
+    }
+
+    val preLaunchGuardEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.PRE_LAUNCH_GUARD_ENABLED] ?: false
+    }
+
+    suspend fun setPreLaunchGuardEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRE_LAUNCH_GUARD_ENABLED] = enabled }
     }
 
     fun activeSlotId(appId: String): Flow<String?> = context.dataStore.data.map { prefs ->

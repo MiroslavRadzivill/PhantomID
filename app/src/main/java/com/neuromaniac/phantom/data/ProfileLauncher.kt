@@ -1,13 +1,23 @@
 package com.neuromaniac.phantom.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import com.neuromaniac.phantom.data.model.IdentifierRuleType
 import com.neuromaniac.phantom.data.model.Profile
+import com.neuromaniac.phantom.data.prefs.AppPreferences
 import com.neuromaniac.phantom.data.repository.ProfileRepository
+import kotlinx.coroutines.flow.first
 
 class ProfileLauncher(
     private val profileRepository: ProfileRepository,
+    private val appPreferences: AppPreferences? = null,
 ) {
     suspend fun launch(profile: Profile, context: Context): String? {
+        val guardOn = appPreferences?.preLaunchGuardEnabled?.first() ?: false
+        if (guardOn && requiresVpn(profile) && !isVpnActive(context)) {
+            return "Pre-Launch Guard: VPN не активен — запуск «${profile.name}» остановлен"
+        }
         profileRepository.setActiveProfile(profile)
         val intent = context.packageManager.getLaunchIntentForPackage(profile.appId)
             ?: return "Couldn't resolve a launch intent for ${profile.appId}"
@@ -15,4 +25,23 @@ class ProfileLauncher(
         context.startActivity(intent)
         return null
     }
+
+    private fun requiresVpn(profile: Profile): Boolean =
+        isEnabled(profile, "hide_vpn") ||
+            isEnabled(profile, "spoof_gps_carrier") ||
+            isEnabled(profile, "spoof_locale_country")
+
+    private fun isEnabled(profile: Profile, key: String): Boolean {
+        val rule = profile.identifierRules[key] ?: IdentifierRuleType.REAL
+        if (rule == IdentifierRuleType.REAL) return false
+        val value = profile.identifierValues[key]?.trim()?.lowercase()
+        return value == null || (value != "off" && value != "false" && value != "0")
+    }
+
+    private fun isVpnActive(context: Context): Boolean = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val active = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    }.getOrDefault(false)
 }

@@ -100,8 +100,28 @@ fun ProfileDetailsScreen(
     }
 
     fun pinShortcut(p: Profile) {
-        val icon = (app.icon?.toBitmap())?.let { IconCompat.createWithBitmap(it) }
-            ?: IconCompat.createWithResource(context, com.neuromaniac.phantom.R.mipmap.ic_launcher)
+        val baseBmp = app.icon?.toBitmap()
+        val icon = if (baseBmp != null) {
+            val badged = baseBmp.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+            val canvas = android.graphics.Canvas(badged)
+            val dotColor = when (p.tagColor) {
+                com.neuromaniac.phantom.data.model.ProfileTagColor.RED -> 0xFFEF4444.toInt()
+                com.neuromaniac.phantom.data.model.ProfileTagColor.BLUE -> 0xFF3B82F6.toInt()
+                com.neuromaniac.phantom.data.model.ProfileTagColor.GREEN -> 0xFF10B981.toInt()
+                null -> 0xFF6C5CE7.toInt()
+            }
+            val r = (minOf(badged.width, badged.height) * 0.16f).coerceAtLeast(8f)
+            val cx = badged.width - r - (r * 0.35f)
+            val cy = badged.height - r - (r * 0.35f)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            paint.color = 0xFFFFFFFF.toInt()
+            canvas.drawCircle(cx, cy, r * 1.25f, paint)
+            paint.color = dotColor
+            canvas.drawCircle(cx, cy, r, paint)
+            IconCompat.createWithBitmap(badged)
+        } else {
+            IconCompat.createWithResource(context, com.neuromaniac.phantom.R.mipmap.ic_launcher)
+        }
         val shortcut = ShortcutInfoCompat.Builder(context, "profile_${p.id}")
             .setShortLabel(p.name)
             .setLongLabel("${app.name} (${p.name})")
@@ -304,6 +324,33 @@ fun ProfileDetailsScreen(
                         value = "Сброс кэша/данных (Root) + новые ID при запуске",
                         iconTint = Color(0xFFEF4444),
                         onClick = { showClearDataConfirm = true },
+                    )
+                }
+                item {
+                    val audit = com.neuromaniac.phantom.data.model.ProfileAudit.evaluate(current)
+                    val tint = when {
+                        audit.score >= 85 -> Color(0xFF10B981)
+                        audit.score >= 60 -> Color(0xFFF59E0B)
+                        else -> Color(0xFFEF4444)
+                    }
+                    SettingsRow(
+                        icon = Icons.Filled.Fingerprint,
+                        title = "Аудит профиля: ${audit.score}/100",
+                        value = if (audit.warnings.isEmpty()) {
+                            "Противоречий не найдено"
+                        } else {
+                            audit.warnings.first() + " (нажми, чтобы выровнять)"
+                        },
+                        iconTint = tint,
+                        onClick = {
+                            if (audit.warnings.isEmpty()) {
+                                scope.launch { snackbarHostState.showSnackbar("Профиль согласован (${audit.score}/100)") }
+                            } else {
+                                viewModel.fixConsistency(current) { msg ->
+                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                }
+                            }
+                        },
                     )
                 }
                 item {

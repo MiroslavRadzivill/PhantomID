@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -115,6 +116,8 @@ fun SettingsScreen(
         }
     }
 
+    val preLaunchGuardEnabled by container.appPreferences.preLaunchGuardEnabled.collectAsState(initial = false)
+
     Scaffold(
         topBar = { SmallTopAppBar(title = "Настройки") },
         snackbarHost = { SnackbarHost(state = snackbarHostState) },
@@ -126,6 +129,16 @@ fun SettingsScreen(
             item { SectionHeader("Основные") }
             item {
                 SettingsRow(SettingsEntry(Icons.Filled.Palette, "Оформление", "Тема и цвета", onAppearanceClick))
+            }
+            item {
+                top.yukonga.miuix.kmp.preference.SwitchPreference(
+                    checked = preLaunchGuardEnabled,
+                    onCheckedChange = { enabled ->
+                        scope.launch { container.appPreferences.setPreLaunchGuardEnabled(enabled) }
+                    },
+                    title = "Pre-Launch Guard (VPN)",
+                    summary = "Выкл. по умолчанию. При включении блокирует запуск профиля (с гео/локалью/скрытием VPN), если VPN не активен.",
+                )
             }
             item {
                 SettingsRow(

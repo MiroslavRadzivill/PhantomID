@@ -39,6 +39,13 @@ class ProfileDetailsViewModel(
         viewModelScope.launch { profileRepository.regenerateAllStaticValues(profile) }
     }
 
+    fun fixConsistency(profile: Profile, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            val carrier = profileRepository.fixConsistency(profile)
+            onDone("Профиль выровнен под ${carrier.name} (${carrier.country})")
+        }
+    }
+
     fun clearAppDataAndRandomize(profile: Profile, onDone: (Boolean, String) -> Unit) {
         viewModelScope.launch {
             profileRepository.setRandomPerLaunchEnabled(profile, true)
