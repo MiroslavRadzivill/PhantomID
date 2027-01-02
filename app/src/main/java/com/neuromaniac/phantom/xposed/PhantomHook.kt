@@ -56,7 +56,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.Executor
 import kotlin.math.abs
 
-private const val HOST_PACKAGE = "com.neuromaniac.phantom"
+private const val HOST_PACKAGE = "io.github.neuromaniacai.phantomid"
 private const val TAG = "PhantomIDHook"
 
 class PhantomHook : XposedModule() {
@@ -1343,7 +1343,7 @@ class PhantomHook : XposedModule() {
             "io.github.lsposed", "org.lsposed", "me.weishu.kernelsu",
             "com.rifsxd.ksunext", "com.topjohnwu.magisk", "io.github.huskydg.magisk",
             "moe.shizuku.privileged.api", "rikka.shizuku", "de.robv.android.xposed",
-            "com.tsng.hidemyapplist", "com.neuromaniac.phantom", "com.sal.privacykit",
+            "com.tsng.hidemyapplist", "io.github.neuromaniacai.phantomid", "com.neuromaniac.phantom", "com.sal.privacykit",
             "com.android1500.androidfaker", "com.saurik.substrate",
         )
         fun isHiddenPkg(pkg: String?): Boolean {

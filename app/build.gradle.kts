@@ -20,11 +20,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.neuromaniac.phantom"
+        applicationId = "io.github.neuromaniacai.phantomid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 17
-        versionName = "1.7.0"
+        versionCode = 18
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
